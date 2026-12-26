@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>ORIS</title>
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="load">
+  <img class="mark" src="mark.svg" alt="">
+  <h1><img class="word" src="logo.svg" alt="ORIS"></h1>
+  <b>Connexion au serveur</b>
+  <div><i></i></div>
+</div>
+
+<div id="menu" hidden>
+  <header>
+    <h1><img class="word" src="logo.svg" alt="ORIS"></h1>
+    <nav><button data-tab="play">Jouer</button><button data-tab="arms">Arsenal</button><button data-tab="look">Opérateur</button><button data-tab="set">Réglages</button><button data-tab="help">Commandes</button></nav>
+    <label for="name"><span>Indicatif</span><input id="name" maxlength="16" placeholder="Recrue" autocomplete="off" spellcheck="false"></label>
+  </header>
+  <main id="panel"></main>
+  <footer><span>Pour jouer à plusieurs, tes amis ouvrent</span><div id="urls"></div></footer>
+</div>
+
+<div id="hud" hidden>
+  <div id="vig"></div><div id="blood"></div>
+  <div id="scope" hidden><canvas></canvas></div>
+  <div id="marks"></div><div id="dirs"></div>
+  <div id="cross" class="cross"></div><svg id="hitm" viewBox="0 0 40 40"><path d="M6 6l9 9M34 6l-9 9M6 34l9-9M34 34l-9-9"/></svg>
+  <div id="target"></div><div id="pts"></div><div id="ann"></div><div id="hint"></div><div id="rbar" hidden><i></i></div>
+  <canvas id="map" width="230" height="230"></canvas>
+  <div id="top"><div class="sd a"><b id="sa">0</b><i><u id="ba"></u></i></div><div id="mid"><span id="clock">0:00</span><div id="zones"></div></div><div class="sd b"><b id="sb">0</b><i><u id="bb"></u></i></div></div>
+  <div id="feed"></div>
+  <div id="chat"><div id="log"></div><input id="say" maxlength="120" placeholder="Message, puis Entrée" autocomplete="off"></div>
+  <div id="hp"><b>100</b><span><i></i></span></div>
+  <div id="ammo"><img id="wicon" alt=""><div><strong id="wname"></strong><small id="nades"></small></div><p><b>30</b><span>150</span></p></div>
+  <div id="dead" hidden><h2></h2><p></p><span></span></div><div id="fps"></div>
+</div>
+
+<div id="board" hidden><h2 id="mode"></h2><div id="bt"></div></div>
+<div id="endc" hidden><h1></h1><p></p><div id="eb"></div><span></span></div>
+<div id="pause" hidden><div class="side"><img class="word" src="logo.svg" alt="ORIS"><h2>Pause</h2><button id="resume" class="go">Reprendre</button><div id="pl"><button data-l="arms">Arsenal</button><button data-l="set">Réglages</button><button data-l="help">Commandes</button></div><button id="swap">Changer d’équipe</button><button id="quit">Quitter la partie</button><p class="mute">Un nouvel équipement s’applique à la prochaine réapparition.</p></div><div id="pp"></div></div>
+
+<div id="toast" role="status"></div><div id="off" hidden>Serveur injoignable. Vérifie que la fenêtre du serveur est ouverte.</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
