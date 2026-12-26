@@ -1,0 +1,134 @@
+// Démarrage : rendu, réseau, réglages, scène du menu et boucle principale.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { World, shadowCache } from './world.js';
+import { QUALITY, LEVELS, gpuName, pickLevel } from './quality.js';
+import { Game } from './game.js';
+import { Input } from './player.js';
+import { ViewModel } from './viewmodel.js';
+import { Audio } from './audio.js';
+import { Soldier, DEFAULT_LOOK, prepare } from './soldier.js';
+import { buildGun, gunMaterials } from './guns.js';
+import { UI } from './ui.js';
+
+const DEFAULTS = { name: '', look: DEFAULT_LOOK, lo: { p: 'm4', po: 'reddot', s: 'glock', so: 'iron', g: 'frag', sup: 0, fin: 0 }, ret: 0, retc: '#ff3b2e', cross: { style: 0, color: '#f4f1e6', size: 7, gap: 1 }, sens: 1, adsSens: 1, inv: false, fov: 80, vol: .7, quality: 'auto', fps: false, pad: false, padSens: 1.8, keySens: 1, run: false, create: { map: 'qasr', mode: 'tdm', bots: 9, diff: 1, minutes: 10 } };
+
+const canvas = document.getElementById('c');
+const app = window.app = {
+  S: load(), cam: new THREE.PerspectiveCamera(80, 1, .05, 900), state: 'boot',
+  save() { try { localStorage.setItem('ldm', JSON.stringify(this.S)); } catch { /* navigation privée */ } },
+  spot(id) { return { qasr: [3.9, 1.55, 5.2, .62], terminal: [-21.6, 1.55, 3.4, -1.25], boreale: [-14.6, 1.55, -8.2, -2.2] }[id]; },
+};
+function load() { let s = {}; try { s = JSON.parse(localStorage.getItem('ldm')) || {}; } catch { /* rien d'enregistré */ }
+  if (s.v !== 2) { delete s.quality; delete s.autoLevel; s.v = 2; }  /* nouvelle version : retour au réglage automatique */
+  const o = { ...DEFAULTS, ...s }; for (const k of ['look', 'lo', 'cross', 'create']) o[k] = { ...DEFAULTS[k], ...s[k] }; return o; }
+
+// ---- rendu ---------------------------------------------------------------
+const R = app.R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+R.toneMapping = THREE.ACESFilmicToneMapping; R.shadowMap.type = THREE.PCFSoftShadowMap; R.autoClear = false; R.info.autoReset = false;
+app.gpu = gpuName(R); shadowCache(R, () => app.world); R.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id);   // du plus proche au plus loin : moins de pixels calculés pour rien
+app.vm = new ViewModel(); app.input = new Input(canvas); app.audio = new Audio(); app.audio.vol = app.S.vol; app.game = new Game(app); app.ui = new UI(app);
+let scale = 1, composer, passes, built = '';
+// « auto » : niveau choisi d'après la carte graphique, puis abaissé si le jeu rame.
+app.level = () => app.S.quality === 'auto' ? app.S.autoLevel || (app.S.autoLevel = pickLevel(app.gpu)) : QUALITY[app.S.quality] ? app.S.quality : 'medium';
+app.applyQuality = () => { app.lv = app.level(); app.q = QUALITY[app.lv]; R.shadowMap.enabled = app.q.shadow > 0; R.shadowMap.type = app.q.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap; scale = 1; tune.reset(); resize(); };
+// Change de niveau sans recharger la map.
+app.restyle = () => { app.applyQuality(); const w = app.world; if (!w || w.lv === app.lv) return; w.lv = app.lv; w.restyle(app.q); app.game.restyle(); if (app.state === 'menu') w.moving(true); };
+function resize() {
+  const w = innerWidth, h = innerHeight, q = app.q, pr = Math.min(devicePixelRatio || 1, q.pr, Math.sqrt(q.px / Math.max(1, w * h))) * scale; R.setPixelRatio(pr); R.setSize(w, h, false); app.cam.aspect = w / h; app.cam.updateProjectionMatrix(); app.vm.cam.aspect = w / h; app.vm.cam.updateProjectionMatrix();
+  const s = R.getDrawingBufferSize(new THREE.Vector2()), k = `${q.samples}|${q.bloom}`; if (!q.samples) { composer?.dispose(); composer = null; built = ''; return; }
+  if (composer && built === k) { composer.setSize(s.x, s.y); return; }
+  composer?.dispose(); built = k; composer = new EffectComposer(R, new THREE.WebGLRenderTarget(s.x, s.y, { type: THREE.HalfFloatType, samples: q.samples }));
+  passes = { world: new RenderPass(new THREE.Scene(), app.cam), vm: new RenderPass(app.vm.scene, app.vm.cam), bloom: new UnrealBloomPass(new THREE.Vector2(s.x / 2, s.y / 2), .32, .55, 1), out: new OutputPass() }; const size = passes.bloom.setSize; passes.bloom.setSize = function (x, y) { size.call(this, x * q.bloom, y * q.bloom); };
+  passes.vm.clear = false; passes.vm.clearDepth = true; for (const p of Object.values(passes)) composer.addPass(p);
+}
+
+// Résolution adaptative : vise 60 images par seconde, baisse vite, remonte prudemment.
+const tune = {
+  reset() { this.low = this.high = this.bad = 0; this.wait = 8; this.cpu = this.n = 0; },
+  tick(fps, cpu) {                                                      // toutes les demi-secondes
+    const work = cpu * fps / 1000;                                      // part du temps passée dans le calcul, pas dans l'image
+    if (fps < 53) { this.high = 0; if (++this.low >= 2 && scale > .5 && work < .8) { scale = Math.max(.5, scale * Math.max(.78, Math.min(.94, Math.sqrt(fps / 60)))); this.low = 0; if (this.raised) { this.wait = Math.min(120, this.wait * 2); this.raised = false; } resize(); } }
+    else { this.low = 0; if (scale < 1 && ++this.high > this.wait * 2) { this.high = 0; this.raised = true; scale = Math.min(1, scale + .08); resize(); } }
+    this.bad = fps < 40 && (scale <= .55 || work > .8) ? this.bad + 1 : 0;
+    if (this.bad > 7 && app.S.quality === 'auto' && app.lv !== 'min') { app.S.autoLevel = LEVELS[LEVELS.indexOf(app.lv) - 1]; app.save(); app.restyle(); app.ui.toast(`Graphismes passés en « ${app.q.n} » pour garder le jeu fluide`); }
+  },
+};
+addEventListener('resize', resize);
+function render(scene, vm) { R.info.reset(); R.toneMappingExposure = app.world.sky.exposure; if (composer) { passes.world.scene = scene; passes.vm.enabled = vm; composer.render(); } else { R.setRenderTarget(null); R.clear(); R.render(scene, app.cam); if (vm) { R.clearDepth(); R.render(app.vm.scene, app.vm.cam); } } }
+
+// ---- réseau --------------------------------------------------------------
+const net = app.net = { send(o) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }, me() { this.send({ t: 'me', name: app.S.name, look: app.S.look, lo: app.S.lo }); } };
+function connect() {
+  const ws = net.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`); ws.onopen = () => { net.me(); app.ui.online(true); }; ws.onmessage = e => message(JSON.parse(e.data));
+  ws.onclose = () => { app.ui.online(false); if (app.state === 'game' || app.state === 'loading') toMenu(); setTimeout(connect, 1500); };
+}
+const waiting = [];
+async function message(m) {
+  if (m.t === 'hello') { app.W = m.weapons; app.maps = m.maps; app.modes = m.modes; app.urls = m.urls; app.ui.ready(); }
+  else if (m.t === 'rooms') app.ui.rooms(m.rooms); else if (m.t === 'err') { app.ui.toast(m.s); if (app.state === 'menu') app.input.unlock(); } else if (m.t === 'pong') app.ping = Math.round(performance.now() - m.c);
+  else if (m.t === 'joined') enter(m.room, m.you); else if (m.t === 'round') enter(m.room, app.game.you);
+  else if (app.state === 'loading') waiting.push(m); else if (app.state === 'game') app.game.on(m);
+}
+setInterval(() => net.send({ t: 'ping', c: performance.now() }), 2000);
+
+async function setWorld(id, label) { if (app.world?.map.id === id && app.world.lv === app.lv) return; app.ui.loading(label, 0); await new Promise(r => setTimeout(r, 30)); const w = await World.load(R, id, app.q, p => app.ui.loading(label, p)); w.lv = app.lv; app.world?.dispose(); app.world = w; R.compile(w.scene, app.cam); }
+let entering = 0;
+async function enter(room, you) {
+  const turn = ++entering;
+  app.game.leave(); app.state = 'loading'; app.ui.show('load'); waiting.length = 0; menuOff(); const mp = app.maps.find(m => m.id === room.map); if (app.world?.map.id === room.map) app.world = null;       // map neuve : pas d'anciens impacts
+  try { await setWorld(room.map, mp.name); for (const p of room.players) if (p.id !== you) { prepare(p.look, p.lo); await new Promise(r => setTimeout(r)); if (turn !== entering) return; } } catch (e) { console.error(e); if (turn !== entering) return; app.ui.toast("La map n'a pas pu se charger."); return toMenu(); }
+  if (turn !== entering) return;                                       // parti ou passé à une autre map entre-temps
+  app.game.enter(room, you, app.world); app.state = 'game'; app.audio.ambience(app.world.map.sky); app.input.on = true; app.input.clear(); app.ui.show('hud'); for (const m of waiting.splice(0)) app.game.on(m); app.input.lock(); app.ui.pause(!app.input.locked);
+}
+function toMenu() { entering++; net.send({ t: 'leave' }); app.game.leave(); app.input.on = false; app.input.unlock(); app.audio.stopAmbience(); app.state = 'menu'; app.ui.show('menu'); }
+app.toMenu = toMenu; app.resume = () => { app.audio.start(); app.input.lock(); };
+document.addEventListener('pointerlockchange', () => { if (app.state === 'game') { app.ui.pause(!app.input.locked); if (!app.input.locked) app.input.clear(); } });
+
+// ---- scène du menu ---------------------------------------------------------
+const menu = app.menu = { yaw: .5, tab: 'play', gunRot: 0 };
+app.refreshMenu = () => { const S = app.S; if (menu.sol) { menu.sol.setLook(S.look); menu.sol.setGun(S.lo.p, S.lo.po, S.lo.sup, S.lo.fin); } menu.gkey = null; };
+function menuOff() { app.world?.moving(app.q.dyn); menu.sol?.dispose(); menu.sol = null; if (menu.gun) { menu.gun.root.parent?.remove(menu.gun.root); menu.gun = null; menu.gkey = null; } if (menu.fill) { menu.fill.parent?.remove(menu.fill); menu.fill = null; } }
+function menuScene(dt, t) {
+  const S = app.S, w = app.world, v = app.spot(w.map.id), wide = innerWidth > 820, arm = menu.tab === 'arms', cam = app.cam; if (cam.fov !== 42) { cam.fov = 42; cam.updateProjectionMatrix(); }
+  if (!menu.sol || menu.w !== w) { menuOff(); menu.w = w; menu.sol = new Soldier(S.look); menu.sol.setGun(S.lo.p, S.lo.po, S.lo.sup, S.lo.fin); w.scene.add(menu.sol.root); w.moving(true); menu.fill = new THREE.DirectionalLight('#fff1de', w.map.sky === 'night' ? 2.2 : .9); w.scene.add(menu.fill, menu.fill.target); }
+  cam.position.set(v[0], v[1] - .1, v[2]); cam.rotation.set(-.035 + Math.sin(t * .3) * .004, v[3] + Math.sin(t * .21) * .01, 0, 'YXZ'); cam.updateMatrixWorld(); const f = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion).setY(0).normalize(), r = new THREE.Vector3(-f.z, 0, f.x);
+  const d = 3.7, x = wide ? .72 : 0, p = cam.position.clone().addScaledVector(f, d).addScaledVector(r, x); p.y = w.physics.ground(p.x, p.z, 1); menu.fill.position.copy(cam.position).addScaledVector(r, -2).setY(4); menu.fill.target.position.copy(p).setY(1);
+  menu.sol.root.visible = !arm; menu.sol.root.position.copy(p); menu.sol.root.rotation.y = v[3] + Math.PI + menu.yaw; menu.sol.pose(dt, { mx: 0, mz: 0, pitch: -.12 }); w.probe(p.x, 1.2, p.z, menu.sol.probe.value);
+  if (arm) {
+    const id = menu.show || S.lo.p, op = id === S.lo.p ? S.lo.po : S.lo.so, k = [id, op, S.lo.sup, S.lo.fin].join(); if (menu.gkey !== k) { menu.gun?.root.parent?.remove(menu.gun.root); menu.gkey = k; menu.gun = buildGun(id, { optic: op, sup: S.lo.sup, mats: gunMaterials(null, S.lo.fin) }); w.scene.add(menu.gun.root); }
+    const I = menu.gun.info, g = menu.gun.root, L = I.muzzle[0] + I.stock; g.visible = true; menu.gunRot += dt * .35; const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.sin(t * .5) * .06, v[3] - Math.PI / 2 + .25 + Math.sin(menu.gunRot) * .5 + menu.yaw - .5, 0, 'YXZ')); g.quaternion.copy(q); g.position.copy(cam.position).addScaledVector(f, .62 + L * .72).addScaledVector(r, wide ? .15 + L * .16 : 0).add(new THREE.Vector3(0, 0, (I.muzzle[0] - I.stock) / 2).applyQuaternion(q)); g.position.y -= wide ? .03 : -.05;
+  } else if (menu.gun) menu.gun.root.visible = false;
+}
+let drag = null; canvas.addEventListener('pointerdown', e => { if (app.state === 'menu') drag = e.clientX; else if (app.state === 'game' && !app.input.locked) app.resume(); }); addEventListener('pointermove', e => { if (drag !== null) { menu.yaw += (e.clientX - drag) * .008; drag = e.clientX; } }); addEventListener('pointerup', () => { drag = null; });
+
+// ---- boucle ----------------------------------------------------------------
+let last = performance.now(), slow = 0, fast = 0, acc = 0, frames = 0;
+function frame(n) {
+  requestAnimationFrame(frame); step(n);
+}
+function step(n) {
+  const raw = (n - last) / 1000, dt = Math.min(.05, Math.max(0, raw)); last = n; if (!app.world || app.state === 'loading' || app.state === 'boot') return; const t = n / 1000; app.world.update(t);
+  const c0 = performance.now(); acc += raw; frames++; if (acc > .5) { app.fps = Math.round(frames / acc); app.ui.fps(app.fps); if (document.visibilityState === 'visible' && app.state === 'game' && app.fps > 6 && !app.fixed) tune.tick(app.fps, tune.cpu / Math.max(1, tune.n)); acc = frames = 0; tune.cpu = tune.n = 0; }
+  if (app.state === 'menu') { menuScene(dt, t); if (app.game.fx && app.game.world === app.world) app.game.fx.update(dt, t, app.cam, canvas.height); render(app.world.scene, false); }
+  else { const g = app.game; app.input.tick(dt, app.S, g); g.update(dt, app.cam); g.fx.update(dt, t, app.cam, canvas.height); app.ui.frame(g, dt); app.input.end(); render(app.world.scene, g.alive && g.state === 'play' && !g.scoped); }
+  tune.cpu += performance.now() - c0; tune.n++;
+}
+app.step = step; app.info = () => ({ ...R.info.render, w: canvas.width, h: canvas.height, scale, level: app.lv });
+
+// Silhouettes d'armes pour les menus et le fil d'éliminations.
+function icons() {
+  const W = 256, H = 104, rt = new THREE.WebGLRenderTarget(W, H, { samples: 4 }), s = new THREE.Scene(), m = new THREE.MeshBasicMaterial({ color: '#fff' }), buf = new Uint8Array(W * H * 4), out = {}, tm = R.toneMapping; R.toneMapping = THREE.NoToneMapping;
+  for (const id of Object.keys(app.W)) {
+    const g = buildGun(id, { optic: app.W[id].slot === 1 && app.W[id].optics[0] === 'scope' ? 'scope' : 'iron', mats: new Proxy({}, { get: () => m }), shadow: false }), b = new THREE.Box3().setFromObject(g.root), c = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3()), k = Math.max(z.z / 2 * 1.04, z.y / 2 * W / H * 1.06), cam = new THREE.OrthographicCamera(-k, k, k * H / W, -k * H / W, .01, 5); cam.position.set(2, c.y, c.z); cam.lookAt(0, c.y, c.z); s.add(g.root);
+    R.setRenderTarget(rt); R.setClearColor(0, 0); R.clear(); R.render(s, cam); R.readRenderTargetPixels(rt, 0, 0, W, H, buf); s.remove(g.root); const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d'), im = x.createImageData(W, H); for (let y = 0; y < H; y++) im.data.set(buf.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); x.putImageData(im, 0, 0); out[id] = cv.toDataURL();
+  }
+  R.setRenderTarget(null); rt.dispose(); R.toneMapping = tm; app.icons = out;
+}
+
+app.boot = async () => { app.applyQuality(); icons(); await setWorld('qasr', 'Préparation du terrain'); app.state = 'menu'; app.ui.show('menu'); requestAnimationFrame(frame); };
+app.rebuild = async () => { app.restyle(); };
+connect();
