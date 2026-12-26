@@ -41,6 +41,7 @@ class Entity {
     if (this.em) { const e = this.em, since = performance.now() / 1000 - e.at; if (d < 45 && !this.tune) this.tune = this.g.app.audio.music(e.id, { x: this.pos.x, y: this.pos.y + 1.2, z: this.pos.z }, since); else if (d > 55 && this.tune) { this.tune.stop(); this.tune = null; } if (vis) { S.detail(z < q.lod[0] ? 1 : z < q.lod[1] ? 2 : 3); S.dance(e.id, since); this.skipDt = 9; } }
     else if (!vis) { S.idle(dt, sp); this.skipDt = 9; this.skip = 0; }
     else { S.detail(z < q.lod[0] ? 1 : z < q.lod[1] ? 2 : 3); if (++this.skip < every && this.skipDt < 9) this.skipDt = late; else { this.skip = 0; this.skipDt = 0; S.pose(Math.min(late, .1), { mx: this.vel.x * o - this.vel.z * s, mz: -this.vel.x * s - this.vel.z * o, pitch: this.pitch, crouch: this.fl & FL.CROUCH, sprint: this.fl & FL.SPRINT, air: this.fl & FL.AIR, slide: this.fl & FL.SLIDE, ads: this.fl & FL.ADS, reload: this.fl & FL.RELOAD || this.rl > 0, lean: this.fl & FL.LEANL ? -1 : this.fl & FL.LEANR ? 1 : 0 }); } }
+    if (!(this.fl & FL.SLIDE)) this.slid = false; else if (!this.slid) { this.slid = true; if (d < 26) this.g.app.audio.slide(this.g.floor(this.pos), this.pos); }
     const n = Math.floor(S.phase * 2); if (n !== this.stepN) { this.stepN = n; if (S.spd > 2.6 && !(this.fl & (FL.AIR | FL.SLIDE)) && d < 26) this.g.app.audio.step(this.g.floor(this.pos), this.pos, this.fl & FL.CROUCH ? .25 : S.spd > 5 ? 1.7 : 1.1); }
     if (vis && (this.probeAt -= dt) < 0) { this.probeAt = .22; this.g.world.probe(this.pos.x, this.pos.y + 1.1, this.pos.z, S.probe.value); }
   }
@@ -93,15 +94,15 @@ export class Game {
     this.ammo = {}; for (const w of [m.lo.p, m.lo.s]) this.ammo[w] = [this.app.W[w].mag, this.app.W[w].reserve]; this.app.vm.setLook(S.look); this.equip(m.lo.p); this.app.ui.spawned(this); this.app.input.clear();
   }
 
-  startReload() { const a = this.ammo[this.cur], w = this.wd; if (!a || this.reload > 0 || a[0] >= w.mag || a[1] <= 0) return; const d = a[0] ? w.reload : w.reloadEmpty; this.reload = this.reloadD = d; this.app.vm.startReload(d, !a[0], w.shell); this.app.net.send({ t: 'rl' }); const A = this.app.audio; if (w.shell) A.click(1900, .24, d * .6); else { A.click(1400, .26, d * .18); A.click(1050, .3, d * .58); if (!a[0]) { A.click(2300, .3, d * .84); A.click(1700, .3, d * .92); } } }
-  finishReload() { const a = this.ammo[this.cur], w = this.wd; if (w.shell) { a[0]++; a[1]--; this.app.ui.weapon(this); if (a[0] < w.mag && a[1] > 0 && !this.app.input.fire) { this.reload = this.reloadD = w.reload; this.app.vm.startReload(w.reload, false, 1); this.app.audio.click(1900, .24, w.reload * .6); } } else { const n = Math.min(w.mag - a[0], a[1]); a[0] += n; a[1] -= n; this.app.ui.weapon(this); } }
+  startReload() { const a = this.ammo[this.cur], w = this.wd; if (!a || this.reload > 0 || a[0] >= w.mag || a[1] <= 0) return; const d = a[0] ? w.reload : w.reloadEmpty; this.reload = this.reloadD = d; this.emptied = !a[0]; this.app.vm.startReload(d, !a[0], w.shell); this.app.net.send({ t: 'rl' }); const A = this.app.audio, id = this.cur; if (w.shell) A.mech(id, 1, d * .5); else { A.mech(id, 0, d * .16); A.mech(id, 1, d * .56); if (!a[0]) A.mech(id, 2, d * .84); } }
+  finishReload() { const a = this.ammo[this.cur], w = this.wd; if (w.shell) { a[0]++; a[1]--; this.app.ui.weapon(this); if (a[0] < w.mag && a[1] > 0 && !this.app.input.fire) { this.reload = this.reloadD = w.reload; this.app.vm.startReload(w.reload, false, 1); this.app.audio.mech(this.cur, 1, w.reload * .5); } else if (this.emptied) this.app.audio.mech(this.cur, 2, .05); } else { const n = Math.min(w.mag - a[0], a[1]); a[0] += n; a[1] -= n; this.app.ui.weapon(this); } }
 
   // Rayon contre le décor puis les adversaires.
   trace(o, d, max) { const h = this.world.physics.ray(o.x, o.y, o.z, d.x, d.y, d.z, max), r = { t: h.t, any: h.any, m: h.m, n: new V3(h.nx, h.ny, h.nz) }; for (const e of this.ents.values()) if (e.alive && e.sol && this.foe(e.info)) { tmp.copy(e.pos).sub(o); const k = tmp.dot(d); if (k < -2 || k > r.t + 2 || tmp.lengthSq() - k * k > 6) continue; const q = e.sol.hit(o, d, r.t); if (q) { r.t = q.t; r.ent = e; r.part = q.part; } } return r; }
 
   shoot() {
     const w = this.wd, id = this.cur, A = this.app, vm = A.vm, b = this.body, ads = vm.ads > .75, a = this.ammo[id];
-    if (id === 'knife') return this.stab(); if (a[0] <= 0) { A.audio.click(2600, .2); this.cd = .25; if (a[1] > 0) this.startReload(); return; }
+    if (id === 'knife') return this.stab(); if (a[0] <= 0) { A.audio.dry(id); this.cd = .25; if (a[1] > 0) this.startReload(); return; }
     a[0]--; this.cd += 60 / w.rpm; this.burst++; const ends = [], hits = [], mv = Math.min(1, b.speed / 5), base = ads ? w.ads + mv * .5 : w.hip * (b.crouch ? .72 : 1) * (1 + mv * .55 + (b.ground ? 0 : 1.1)) + this.spread, sp = rad(base) * (w.pellets > 1 && !ads ? 1 : .8);
     ro.copy(b.cam); const X = new V3(1, 0, 0).applyQuaternion(b.quat), Y = new V3(0, 1, 0).applyQuaternion(b.quat), mz = this.scoped ? b.cam.clone().addScaledVector(b.dir, 4).addScaledVector(Y, -.12) : this.muzzle();
     for (let i = 0; i < w.pellets; i++) {
@@ -110,7 +111,7 @@ export class Game {
     }
     A.net.send({ t: 'f', w: id, o: [+ro.x.toFixed(3), +ro.y.toFixed(3), +ro.z.toFixed(3)], e: ends, h: hits });
     const k = (ads ? 1 : .8) * (b.crouch ? .78 : 1), grow = w.auto ? Math.min(1.25, .7 + this.burst * .07) : 1; b.kick(rad(w.kick) * k * grow, rad(w.side) * k * (Math.sin(this.burst * .9 + 1) * .9 + (Math.random() - .5)));
-    this.spread = Math.min(w.hip * .9, this.spread + w.hip * .16); vm.fire(w); this.shake = Math.max(this.shake, w.kick * .06); A.audio.shot(id, null, this.lo.sup && id !== 'm870'); if (!this.lo.sup) this.fx.light(mz.clone().addScaledVector(b.dir, .4), 9, 10); const bolt = w.bolt || w.shell; if (bolt) { A.audio.click(1500, .26, .24); A.audio.click(1150, .3, w.bolt ? .8 : .46); }
+    this.spread = Math.min(w.hip * .9, this.spread + w.hip * .16); vm.fire(w); this.shake = Math.max(this.shake, w.kick * .06); A.audio.shot(id, null, this.lo.sup && id !== 'm870'); if (!this.lo.sup) this.fx.light(mz.clone().addScaledVector(b.dir, .4), 9, 10); const bolt = w.bolt || w.shell; if (bolt) A.audio.mech(id, 2, w.bolt ? .3 : .2);
     this.later(bolt ? .3 : 0, () => { if (!vm.eject || this.scoped) return; const p = vm.eject.clone().add(b.cam).addScaledVector(b.dir, .22).addScaledVector(X, vm.ads * .09); this.fx.shell(p, new V3().copy(X).multiplyScalar(rnd(1.4, 2.6)).addScaledVector(Y, rnd(1, 2.2)).addScaledVector(b.dir, rnd(-.6, .2))); }); A.ui.weapon(this);
     if (a[0] === 0 && a[1] > 0) this.later(.28, () => this.alive && this.startReload());
   }
@@ -131,7 +132,7 @@ export class Game {
       const w = this.wd, op = this.optic(), active = inp.on && inp.locked; this.ready -= dt; this.cd = Math.max(this.cd - dt, -.02);
       this.ads = active && inp.aim && this.cur !== 'knife' && this.reload <= 0 && !b.mantle && this.ready < .1; const z = OPTICS[op][1], big = op === 'acog' || op === 'scope'; zoom = 1 + (z - 1) * Math.pow(A.vm.ads, 1.5); if (big && A.vm.ads < .82) zoom = 1 + A.vm.ads * .25;
       const fovR = Math.tan(rad(this.fov / 2)) / Math.tan(rad(want / 2)); if (active) b.look(inp, S.sens, zoom > 1.1 ? fovR * S.adsSens : 1, S.inv);
-      b.move(dt, inp, ph, { ads: this.ads, busy: this.reload > 0 && !w.shell || inp.fire && this.cd > 0, mult: w.move, onSlide: () => A.audio.tick({ f: 700, f1: 250, d: .5, g: .3, q: .6 }), onMantle: () => A.audio.tick({ f: 500, f1: 900, d: .22, g: .22, q: .7 }) });
+      b.move(dt, inp, ph, { ads: this.ads, busy: this.reload > 0 && !w.shell || inp.fire && this.cd > 0, mult: w.move, onSlide: () => A.audio.slide(this.floor(b.p)), onMantle: () => A.audio.tick({ f: 500, f1: 900, d: .22, g: .22, q: .7 }) });
       if (b.landed > 3) { A.vm.land = Math.min(1.6, b.landed / 6); A.audio.step(this.floor(b.p), null, 1.3); this.shake = Math.max(this.shake, b.landed * .02); } if (b.jumped) A.audio.step(this.floor(b.p), null, .7);
       const st = Math.floor(b.dist / (b.sprint ? 2.15 : 1.65)); if (st !== this.stp) { this.stp = st; if (b.speed > 1) A.audio.step(this.floor(b.p), null, b.crouch ? .16 : b.sprint ? .85 : .5); }
       if (active) {
@@ -149,7 +150,7 @@ export class Game {
       this.scoped = false; if (this.state === 'end' || !this.corpse) { const v = this.view, a = v[3] + Math.sin(now * .12) * .16; cam.position.set(v[0], v[1] + .5, v[2]); cam.rotation.set(-.03, a, 0, 'YXZ'); }
       else { this.corpse.pose(dt, { mx: 0, mz: 0, pitch: 0 }); const k = this.killer && this.ents.get(this.killer), p = b.p, t = now - this.deadAt; const back = new V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), D = Math.min(2.6, t * 3), r = ph.ray(p.x, p.y + 1.5, p.z, back.x, .22, back.z, D + .3).t - .3; tmp.set(p.x + back.x * r, p.y + 1.55 + r * .22, p.z + back.z * r); if (this.camIn) { this.camIn = false; cam.position.lerp(tmp, .45); } cam.position.lerp(tmp, Math.min(1, dt * 6)); const l = k && t > .7 ? k.pos.clone().setY(k.pos.y + 1.3) : new V3(p.x, p.y + .4, p.z); const m = new THREE.Matrix4().lookAt(cam.position, l, new V3(0, 1, 0)); cam.quaternion.slerp(new THREE.Quaternion().setFromRotationMatrix(m), Math.min(1, dt * 5)); if (k && t > .9) zoom = 1.5; }
     }
-    this.fov += (2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(rad((want + (b.sprint && play ? 4 : 0)) / 2)) / zoom)) - this.fov) * Math.min(1, dt * (this.scoped ? 30 : 14)); if (Math.abs(cam.fov - this.fov) > .01) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
+    this.fov += (2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(rad((want + (b.sprint && play ? 4 : 0) + (play ? b.slideK * 9 : 0)) / 2)) / zoom)) - this.fov) * Math.min(1, dt * (this.scoped ? 30 : 14)); if (Math.abs(cam.fov - this.fov) > .01) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
     if (this.fx.boom) { const s = 1; this.shake = Math.max(this.shake, this.boomK || 0); this.fx.boom = 0; this.boomK = 0; void s; } if (this.shake > .002) { const s = this.shake * .02; cam.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler((Math.random() - .5) * s, (Math.random() - .5) * s, (Math.random() - .5) * s))); this.shake *= Math.exp(-dt * 9); }
     const t = this.off === null ? 0 : now + this.off - .1; cam.updateMatrixWorld(); this.frus.setFromProjectionMatrix(proj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); this.zoomK = Math.tan(rad(this.fov / 2)) / .84;
     for (const e of this.ents.values()) e.update(dt, t, cam.position);
@@ -183,7 +184,7 @@ export class Game {
       case 'sc': this.scores = m.sc; break;
       case 'ex': { const p = new V3(m.x, m.y, m.z), d = p.distanceTo(A.cam.position); this.fx.explode(p); this.boomK = clamp(5 - d * .22, 0, 4); A.audio.shot('frag', p, 0, !this.world.physics.clear(A.cam.position.x, A.cam.position.y, A.cam.position.z, m.x, m.y + .5, m.z, .4)); break; }
       case 'smk': { const p = new V3(m.x, m.y, m.z); this.fx.smoke(p); A.audio.tick({ f: 2600, f1: 900, d: 1.6, g: .5, q: .6, pos: p, ref: 4 }); break; }
-      case 'rl': { const e = this.ents.get(m.id); if (e) { e.rl = 1.6; if (e.pos.distanceTo(A.cam.position) < 18) { A.audio.tick({ f: 1400, d: .04, g: .4, q: 4, pos: e.pos }); A.audio.tick({ f: 1050, d: .04, g: .4, q: 4, pos: e.pos, at: .9 }); } } break; }
+      case 'rl': { const e = this.ents.get(m.id); if (e) { e.rl = 1.6; if (e.pos.distanceTo(A.cam.position) < 18) { const p = e.pos.clone(); A.audio.mech(e.w, 0, .1, p); A.audio.mech(e.w, 1, .9, p); } } break; }
       case 'cap': { const good = m.o >= 0 ? m.o === this.me.tm : m.by === this.me.tm; ui.say(m.o < 0 ? `Zone ${m.n} neutralisée` : good ? `Zone ${m.n} capturée` : `Zone ${m.n} perdue`, good); A.audio.cap(good); break; }
       case 'pj': this.join(m.p); if (!m.p.bot) ui.feedText(`${m.p.n} rejoint la partie`); break;
       case 'pl': { const e = this.ents.get(m.id); if (e) { if (!e.info.bot) ui.feedText(`${e.info.n} a quitté la partie`); e.dispose(); this.ents.delete(m.id); } break; }

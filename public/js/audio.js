@@ -1,4 +1,4 @@
-// Tous les sons sont synthétisés : tirs prérendus, pas, impacts, ambiance.
+// Armes et pas : vrais enregistrements libres de droits (voir CREDITS.md). Le reste est synthétisé.
 import { renderTrack } from './music.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -16,6 +16,13 @@ const SHOTS = {
   frag: { crack: .5, body: 2, f0: 1100, f1: 60, dec: .75, thump: 2.4, tf: 62, tail: 1.8, len: 2.4 },
 };
 
+// Manipulations de chaque arme : [retrait du chargeur, insertion, culasse, vitesse de lecture]
+const MECH = {
+  m4: ['m4_out', 'm4_in', 'm4_bolt', 1], ak47: ['ak_out', 'ak_in', 'ak_bolt', 1], mp5: ['smg_out', 'smg_in', 'smg_bolt', 1.06], m249: ['m4_out', 'ak_in', 'ak_bolt', .84], m24: ['sn_out', 'sn_in', 'sn_bolt', 1], m870: ['', 'sg_shell', 'sg_pump', 1],
+  glock: ['glk_out', 'glk_in', 'glk_bolt', 1], deagle: ['pis_out', 'pis_in', 'pis_bolt', .88], m1911: ['pis_out', 'pis_in', 'pis_bolt', 1], scar: ['m4_out', 'm4_in', 'ak_bolt', .93], svd: ['ak_out', 'ak_in', 'ak_bolt', .92], benelli: ['', 'sg_shell2', 'sg_pump', 1.05],
+};
+const PISTOLS = ['glock', 'deagle', 'm1911'], GROUND = { corrugated: 'metal', panel: 'metal', cloth: 'sand', rock: 'concrete' };
+
 export class Audio {
   constructor() { this.vol = .7; this.buf = {}; this.ear = { x: 0, y: 0, z: 0 }; }
 
@@ -27,8 +34,27 @@ export class Audio {
     this.master.connect(comp).connect(c.destination);
     const n = c.sampleRate * 2; this.noise = c.createBuffer(1, n, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     this.rev = c.createConvolver(); this.rev.buffer = this.impulse(1.5, 2.6); this.revGain = c.createGain(); this.revGain.gain.value = .3; this.rev.connect(this.revGain).connect(this.master);
-    await Promise.all(Object.entries(SHOTS).flatMap(([k, s]) => [0, 1].map(async i => { (this.buf[k] ||= [])[i] = await this.render(s, false); if (k !== 'frag') (this.buf[k + '_s'] ||= [])[i] = await this.render(s, true); })));
+    try { await this.load(); } catch (e) { console.error('sons réels indisponibles', e); this.bank = null; }
+    await Promise.all(Object.entries(SHOTS).filter(([k]) => k === 'frag' || !this.bank).flatMap(([k, s]) => [0, 1].map(async i => { (this.buf[k] ||= [])[i] = await this.render(s, false); if (k !== 'frag') (this.buf[k + '_s'] ||= [])[i] = await this.render(s, true); })));
   }
+
+  // Quatre planches de sons. Un repère sonore au début de chacune annule le décalage propre à chaque navigateur.
+  async load() {
+    const c = this.ctx, ix = await (await fetch('/snd/index.json')).json(), bank = {};
+    await Promise.all(Object.entries(ix).map(async ([name, list]) => {
+      const b = await c.decodeAudioData(await (await fetch(`/snd/${name}.mp3`)).arrayBuffer()), sr = b.sampleRate, d0 = b.getChannelData(0); let m = 0; const lim = sr * .4 | 0; while (m < lim && Math.abs(d0[m]) < .3) m++; const off = m < lim ? m / sr - .05 : 0, o = bank[name] = {};
+      for (const [k, l] of Object.entries(list)) o[k] = l.map(([t, len]) => { const a = Math.max(0, Math.round((t + off) * sr)), n = Math.min(b.length - a, Math.round(len * sr)), r = c.createBuffer(b.numberOfChannels, n, sr); for (let ch = 0; ch < b.numberOfChannels; ch++) r.copyToChannel(b.getChannelData(ch).subarray(a, a + n), ch); return r; });
+    })); this.bank = bank;
+  }
+  // Joue une prise au hasard, jamais deux fois la même de suite.
+  play(set, k, o = {}) {
+    const l = this.bank?.[set][k]; if (!l) return null; const c = this.ctx, L = this.last ||= {}; let i = Math.random() * l.length | 0; if (l.length > 1 && i === L[k]) i = (i + 1) % l.length; L[k] = i;
+    const s = c.createBufferSource(); s.buffer = l[i]; s.playbackRate.value = (o.rate || 1) * rand(1 - (o.vary ?? .03), 1 + (o.vary ?? .03)); let n = s; if (o.low) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.low; n = s.connect(f); } if (o.pan) { const p = c.createStereoPanner(); p.pan.value = o.pan; n = n.connect(p); }
+    n.connect(this.out(o.pos, o.g ?? 1, o.ref || 2, o.solid, o.wet ?? .2)); s.start(c.currentTime + (o.at || 0)); return s;
+  }
+  // Bruit mécanique : 0 retrait du chargeur, 1 insertion, 2 culasse ou pompe.
+  mech(id, i, at = 0, pos) { const m = MECH[id]; if (!m?.[i]) return; if (!this.bank) return pos ? this.tick({ f: 1400, d: .04, g: .4, q: 4, pos, at }) : this.click([1400, 1050, 2000][i], .28, at); this.play('mech', m[i], { at, pos, rate: m[3], g: pos ? 1.3 : .5, wet: .1, ref: 1.8 }); }
+  dry(id) { if (!this.bank) return this.click(2600, .2); this.play('mech', PISTOLS.includes(id) ? 'dry_pis' : 'dry', { g: .5, wet: .1 }); }
 
   setVolume(v) { this.vol = v; if (this.master) this.master.gain.value = v; }
 
@@ -59,6 +85,12 @@ export class Audio {
   }
 
   shot(id, pos, sup, solid) {
+    if (this.bank && this.ctx && id !== 'frag') {
+      const d = pos ? Math.hypot(pos.x - this.ear.x, pos.z - this.ear.z) : 0, at = d / 343, far = pos ? Math.min(1, Math.max(0, (d - 24) / 46)) : 0, loud = id === 'm24' || id === 'm870' || id === 'svd' || id === 'benelli' || id === 'deagle';
+      if (sup) return void this.play('near', PISTOLS.includes(id) ? 's_pistol' : 's_rifle', { pos, at, solid, g: pos ? .75 : .62, ref: 3, wet: .3, rate: id === 'mp5' ? 1.08 : 1 });
+      if (far < 1) this.play('near', id, { pos, at, solid, g: (pos ? 1.05 : loud ? .92 : .74) * Math.cos(far * 1.57), ref: 7, wet: pos ? .6 : .42 });
+      if (far > 0) this.play('far', id, { pos, at, solid, g: 1.5 * Math.sin(far * 1.57), ref: 14, wet: .7 }); return;
+    }
     if (!this.ctx || !this.buf[id]) return; const b = this.buf[id + (sup && id !== 'frag' ? '_s' : '')] || this.buf[id], s = this.ctx.createBufferSource(), d = pos ? Math.hypot(pos.x - this.ear.x, pos.z - this.ear.z) : 0;
     s.buffer = b[Math.random() * 2 | 0]; s.playbackRate.value = rand(.97, 1.03); s.connect(this.out(pos, pos ? (id === 'frag' ? 1.05 : sup ? .6 : .9) : id === 'm24' || id === 'm870' ? .95 : .72, id === 'frag' ? 9 : sup ? 3 : 7, solid, .8)); s.start(this.ctx.currentTime + d / 343);
   }
@@ -73,8 +105,14 @@ export class Audio {
   }
 
   step(ground, pos, loud = 1) {
+    if (this.bank) { const k = GROUND[ground] || ground, soft = loud < .3; this.foot = !this.foot; return void this.play('steps', this.bank.steps[k] ? k : 'concrete', { pos, g: (pos ? 2.1 : .85) * Math.min(1.5, loud + .12), rate: soft ? .92 : 1, vary: .06, low: soft ? 1800 : 0, ref: 2.4, wet: pos ? .3 : .16, pan: pos ? 0 : this.foot ? .14 : -.14 }); }
     const g = (pos ? 2.2 : .6) * loud, m = { snow: [1500, .16, 'bandpass', .9], sand: [900, .13, 'bandpass', .7], wet: [1300, .12, 'bandpass', .9], wood: [260, .09, 'lowpass', 1.5], metal: [620, .1, 'bandpass', 1.6], concrete: [420, .07, 'lowpass', 1.2] }[ground] || [420, .07, 'lowpass', 1.2];
     this.tick({ f: m[0] * rand(.85, 1.15), d: m[1], g: g * m[3], type: m[2], q: ground === 'metal' ? 5 : .8, pos, ref: 2.2 }); if (ground === 'snow') this.tick({ f: 2600, d: .09, g: g * .4, at: .05, q: 1, pos, ref: 2.2 }); this.tick({ f: 110, d: .06, g: g * .9, type: 'lowpass', pos, ref: 2.2 });
+  }
+  // Glissade : frottement qui s'éteint avec la vitesse.
+  slide(ground, pos) {
+    const f = { snow: 1700, sand: 1100, wet: 1500, wood: 420, metal: 800 }[ground] || 620, g = pos ? 1.5 : .42; this.tick({ f: 160, d: .12, g: g * 1.3, type: 'lowpass', pos, ref: 2.4 });
+    this.tick({ f, f1: f * .45, d: .95, g, q: .7, pos, ref: 2.4 }); this.tick({ f: f * 2.6, f1: f, d: .7, g: g * .4, q: 1.1, pos, ref: 2.4 }); this.tick({ f: 240, f1: 130, d: .8, g: g * .7, type: 'lowpass', pos, ref: 2.4 });
   }
   impact(m, pos) { if (m === 'metal' || m === 'corrugated' || m === 'panel') { this.tone(rand(1700, 3100), .16, .1, { pos, type: 'triangle' }); this.tick({ f: 3200, d: .05, g: .3, pos, q: 3 }); } else this.tick({ f: m === 'wood' ? 700 : 1700, f1: 300, d: .08, g: .34, pos, q: .8 }); }
   whiz(pos) { this.tick({ f: rand(3800, 5200), f1: 1200, d: .13, g: .6, q: 3, pos, ref: 1.6 }); }

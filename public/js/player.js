@@ -49,7 +49,7 @@ export class Input {
 
 export class Body {
   constructor() { this.p = { x: 0, y: 0, z: 0 }; this.v = { x: 0, y: 0, z: 0 }; this.yaw = this.pitch = 0; this.rp = this.ry = 0; this.trp = this.try = 0; this.eye = 1.62; this.lean = 0; this.reset(); this.cam = new THREE.Vector3(); this.quat = new THREE.Quaternion(); this.dir = new THREE.Vector3(); }
-  reset() { this.ground = true; this.crouch = this.sprint = false; this.slide = 0; this.slideCd = 0; this.mantle = null; this.v.x = this.v.y = this.v.z = 0; this.stepY = 0; this.dist = 0; this.speed = 0; this.trp = this.rp = this.try = this.ry = 0; this.shotAt = 9; }
+  reset() { this.ground = true; this.crouch = this.sprint = false; this.slide = 0; this.slideCd = 0; this.slideK = 0; this.slideAsk = 0; this.mantle = null; this.v.x = this.v.y = this.v.z = 0; this.stepY = 0; this.dist = 0; this.speed = 0; this.trp = this.rp = this.try = this.ry = 0; this.shotAt = 9; }
   spawn(x, y, z, yaw) { this.reset(); Object.assign(this.p, { x, y, z }); this.yaw = yaw; this.pitch = 0; this.eye = 1.62; }
 
   look(inp, sens, zoom, inv) { const k = .0022 * sens * zoom; this.yaw -= inp.dx * k; this.pitch = clamp(this.pitch - inp.dy * k * (inv ? -1 : 1), -1.53, 1.53); }
@@ -58,17 +58,19 @@ export class Body {
 
   move(dt, inp, ph, o) {
     const K = c => inp.down(c), A = c => !inp.pad && inp.k.has(c), f = (K('KeyW') || A('ArrowUp') ? 1 : 0) - (K('KeyS') || A('ArrowDown') ? 1 : 0), s = (K('KeyD') || A('ArrowRight') ? 1 : 0) - (K('KeyA') || A('ArrowLeft') ? 1 : 0), p = this.p, v = this.v;
-    this.landed = 0; this.jumped = false;
+    this.landed = 0; this.jumped = false; this.slideK += ((this.slide > 0 ? 1 : 0) - this.slideK) * Math.min(1, dt * 9);
     if (this.mantle) {                                              // franchissement d'un obstacle
       const m = this.mantle; m.t += dt / .34; const k = Math.min(1, m.t), a = Math.min(1, k * 1.5), b = Math.max(0, k * 1.6 - .6); p.y = m.a.y + (m.b.y - m.a.y) * a; p.x = m.a.x + (m.b.x - m.a.x) * b; p.z = m.a.z + (m.b.z - m.a.z) * b; if (k >= 1) { this.mantle = null; this.ground = true; v.y = 0; v.x *= .4; v.z *= .4; } this.eyes(dt, ph, 0); return;
     }
     const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), l = Math.hypot(f, s) || 1, wx = (-sn * f + cs * s) / l, wz = (-cs * f - sn * s) / l, moving = f || s;
     const wantC = K('KeyC') || K('ControlLeft'), hspd = Math.hypot(v.x, v.z); this.slideCd -= dt;
     this.sprint = moving && f > 0 && K('ShiftLeft') && !wantC && !o.ads && !o.busy && this.slide <= 0;
-    if (inp.hit.has('KeyC') && hspd > 5 && this.ground && this.slideCd < 0) { this.slide = .75; this.slideCd = 1.3; const k = 8.4 / hspd; v.x *= k; v.z *= k; o.onSlide?.(); }
-    if (this.slide > 0) { this.slide -= dt; if (!wantC && this.slide < .45 || !this.ground) this.slide = 0; }
+    // glissade : un appui sur C en courant suffit ; C pressé en l'air la déclenche à l'atterrissage
+    if (inp.hit.has('KeyC')) this.slideAsk = this.ground ? .12 : 1.2; else if (this.slideAsk > 0 && (this.slideAsk -= dt) < 0 || !this.ground && !K('KeyC')) this.slideAsk = 0;
+    if (this.slideAsk > 0 && this.ground && f > 0 && hspd > 4.6 && this.slide <= 0 && this.slideCd < 0) { this.slide = 1; this.slideAsk = 0; this.slideCd = 1.5; const k = (Math.max(6.4, hspd) + 2.3) / hspd; v.x *= k; v.z *= k; o.onSlide?.(); }
+    if (this.slide > 0) { this.slide -= dt; if (!this.ground || hspd < 2.4) this.slide = 0; }
     const low = ph.ceiling(p.x, p.z, p.y + 1, R * .8) < p.y + 1.8; this.crouch = wantC || this.slide > 0 || (this.crouch && low);
-    const max = (this.crouch ? 2.3 : this.sprint ? 6.7 : 4.5) * o.mult * (o.ads ? .58 : 1) * (f < 0 ? .85 : 1), acc = this.ground ? (this.slide > 0 ? 1.1 : moving ? 11 : 13) : 1.6, k = 1 - Math.exp(-acc * dt), t = this.slide > 0 ? 2.6 : max;
+    const max = (this.crouch ? 2.3 : this.sprint ? 6.7 : 4.5) * o.mult * (o.ads ? .58 : 1) * (f < 0 ? .85 : 1), acc = this.ground ? (this.slide > 0 ? .95 : moving ? 11 : 13) : 1.6, k = 1 - Math.exp(-acc * dt), t = this.slide > 0 ? 2.9 : max;
     if (moving || this.ground) { v.x += (wx * (moving ? t : 0) - v.x) * k; v.z += (wz * (moving ? t : 0) - v.z) * k; }
 
     const h = this.crouch ? 1.2 : 1.76;
@@ -91,14 +93,14 @@ export class Body {
   }
 
   eyes(dt, ph, lean) {
-    const e = this.slide > 0 ? .85 : this.crouch ? 1.1 : 1.62; this.eye += (e - this.eye) * Math.min(1, dt * 12); this.stepY *= Math.exp(-dt * 13); this.stepY = clamp(this.stepY, -.6, .6);
+    const e = this.slide > 0 ? .7 : this.crouch ? 1.1 : 1.62; this.eye += (e - this.eye) * Math.min(1, dt * 12); this.stepY *= Math.exp(-dt * 13); this.stepY = clamp(this.stepY, -.6, .6);
     if (this.sprint) lean = 0; if (lean) { const x = Math.cos(this.yaw) * lean, z = -Math.sin(this.yaw) * lean, d = ph.ray(this.p.x, this.p.y + this.eye, this.p.z, x, 0, z, .75).t; lean *= clamp((d - .22) / .45, 0, 1); } this.lean += (lean - this.lean) * Math.min(1, dt * 10);
   }
 
   // Le recul monte vite puis redescend une fois le tir terminé.
   view(dt, roll = 0) {
     this.shotAt += dt; const rec = this.shotAt > .11 ? 7.5 : 1.2; this.trp *= Math.exp(-dt * rec); this.try *= Math.exp(-dt * rec); this.rp += (this.trp - this.rp) * Math.min(1, dt * 28); this.ry += (this.try - this.ry) * Math.min(1, dt * 28);
-    const L = this.lean, off = L * .42; this.quat.setFromEuler(new THREE.Euler(clamp(this.pitch + this.rp, -1.55, 1.55), this.yaw + this.ry, -L * .16 + roll, 'YXZ'));
+    const L = this.lean, off = L * .42; this.quat.setFromEuler(new THREE.Euler(clamp(this.pitch + this.rp, -1.55, 1.55), this.yaw + this.ry, -L * .16 + roll + this.slideK * .055, 'YXZ'));
     this.cam.set(this.p.x + Math.cos(this.yaw) * off, this.p.y + this.eye + this.stepY - Math.abs(L) * .05, this.p.z - Math.sin(this.yaw) * off); this.dir.set(0, 0, -1).applyQuaternion(this.quat);
   }
   flags(o) { return (this.crouch && this.slide <= 0 ? FL.CROUCH : 0) | (this.sprint ? FL.SPRINT : 0) | (o.ads ? FL.ADS : 0) | (this.ground ? 0 : FL.AIR) | (this.slide > 0 ? FL.SLIDE : 0) | (o.reload ? FL.RELOAD : 0) | (this.lean < -.3 ? FL.LEANL : 0) | (this.lean > .3 ? FL.LEANR : 0); }
