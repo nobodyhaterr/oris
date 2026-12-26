@@ -1,4 +1,6 @@
 // Tous les sons sont synthétisés : tirs prérendus, pas, impacts, ambiance.
+import { renderTrack } from './music.js';
+
 const rand = (a, b) => a + Math.random() * (b - a);
 
 // crack : claquement, body : souffle, thump : grave, tail : traîne
@@ -82,6 +84,12 @@ export class Audio {
   ui(k) { k === 'ok' ? (this.tone(520, .07, .09, { type: 'triangle' }), this.tone(780, .09, .08, { type: 'triangle', at: .05 })) : this.tone(420, .035, .05, { type: 'triangle' }); }
   cap(good) { const n = good ? [392, 523, 659] : [440, 349, 262]; n.forEach((f, i) => this.tone(f, .28, .12, { type: 'triangle', at: i * .11, wet: .5 })); }
   pin(pos) { this.tone(2900, .1, .1, { pos, type: 'triangle' }); this.click(3000, .3, .03); }
+
+  // Musique d'une danse, jouée depuis le danseur. `since` : secondes écoulées depuis son début, pour rester calé sur les gestes.
+  music(id, pos, since) {
+    if (!this.ctx) return null; const c = this.ctx, t0 = c.currentTime - since, h = { stop: () => { h.off = true; if (!h.g) return; h.g.gain.setTargetAtTime(0, c.currentTime, .06); h.s.stop(c.currentTime + .4); } };
+    ((this.tracks ||= {})[id] ||= renderTrack(id, c.sampleRate)).then(b => { if (h.off) return; const s = h.s = c.createBufferSource(), g = h.g = this.out(pos, .75, 3.2, false, .12); s.buffer = b; s.loop = true; s.connect(g); s.start(c.currentTime + .01, (c.currentTime + .01 - t0) % b.duration); }, e => console.error(e)); return h;
+  }
 
   ambience(kind) {
     this.stopAmbience(); if (!this.ctx || !kind) return; const c = this.ctx, g = this.amb = c.createGain(); g.gain.value = 0; g.gain.linearRampToValueAtTime(1, c.currentTime + 2); g.connect(this.master);

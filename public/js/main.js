@@ -13,6 +13,7 @@ import { Audio } from './audio.js';
 import { Soldier, DEFAULT_LOOK, prepare } from './soldier.js';
 import { buildGun, gunMaterials } from './guns.js';
 import { UI } from './ui.js';
+import { DANCES } from './dances.js';
 
 const DEFAULTS = { name: '', look: DEFAULT_LOOK, lo: { p: 'm4', po: 'reddot', s: 'glock', so: 'iron', g: 'frag', sup: 0, fin: 0 }, ret: 0, retc: '#ff3b2e', cross: { style: 0, color: '#f4f1e6', size: 7, gap: 1 }, sens: 1, adsSens: 1, inv: false, fov: 80, vol: .7, quality: 'auto', fps: false, pad: false, padSens: 1.8, keySens: 1, run: false, create: { map: 'qasr', mode: 'tdm', bots: 9, diff: 1, minutes: 10 } };
 
@@ -114,7 +115,7 @@ function step(n) {
   const raw = (n - last) / 1000, dt = Math.min(.05, Math.max(0, raw)); last = n; if (!app.world || app.state === 'loading' || app.state === 'boot') return; const t = n / 1000; app.world.update(t);
   const c0 = performance.now(); acc += raw; frames++; if (acc > .5) { app.fps = Math.round(frames / acc); app.ui.fps(app.fps); if (document.visibilityState === 'visible' && app.state === 'game' && app.fps > 6 && !app.fixed) tune.tick(app.fps, tune.cpu / Math.max(1, tune.n)); acc = frames = 0; tune.cpu = tune.n = 0; }
   if (app.state === 'menu') { menuScene(dt, t); if (app.game.fx && app.game.world === app.world) app.game.fx.update(dt, t, app.cam, canvas.height); render(app.world.scene, false); }
-  else { const g = app.game; app.input.tick(dt, app.S, g); g.update(dt, app.cam); g.fx.update(dt, t, app.cam, canvas.height); app.ui.frame(g, dt); app.input.end(); render(app.world.scene, g.alive && g.state === 'play' && !g.scoped); }
+  else { const g = app.game; app.input.tick(dt, app.S, g); g.update(dt, app.cam); g.fx.update(dt, t, app.cam, canvas.height); app.ui.frame(g, dt); app.input.end(); render(app.world.scene, g.alive && g.state === 'play' && !g.scoped && !g.third); }
   tune.cpu += performance.now() - c0; tune.n++;
 }
 app.step = step; app.info = () => ({ ...R.info.render, w: canvas.width, h: canvas.height, scale, level: app.lv });
@@ -126,7 +127,10 @@ function icons() {
     const g = buildGun(id, { optic: app.W[id].slot === 1 && app.W[id].optics[0] === 'scope' ? 'scope' : 'iron', mats: new Proxy({}, { get: () => m }), shadow: false }), b = new THREE.Box3().setFromObject(g.root), c = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3()), k = Math.max(z.z / 2 * 1.04, z.y / 2 * W / H * 1.06), cam = new THREE.OrthographicCamera(-k, k, k * H / W, -k * H / W, .01, 5); cam.position.set(2, c.y, c.z); cam.lookAt(0, c.y, c.z); s.add(g.root);
     R.setRenderTarget(rt); R.setClearColor(0, 0); R.clear(); R.render(s, cam); R.readRenderTargetPixels(rt, 0, 0, W, H, buf); s.remove(g.root); const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d'), im = x.createImageData(W, H); for (let y = 0; y < H; y++) im.data.set(buf.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); x.putImageData(im, 0, 0); out[id] = cv.toDataURL();
   }
-  R.setRenderTarget(null); rt.dispose(); R.toneMapping = tm; app.icons = out;
+  // silhouettes des danses, pour la roue
+  const n = 160, rd = new THREE.WebGLRenderTarget(n, n, { samples: 4 }), px = new Uint8Array(n * n * 4), sol = new Soldier({ camo: 0, vest: 2, head: 5, face: 4 }, { low: true, cheap: true }), cam = new THREE.OrthographicCamera(-1.08, 1.08, 1.08, -1.08, .1, 9); cam.position.set(0, .98, -4); cam.lookAt(0, .98, 0); s.add(sol.root); s.overrideMaterial = m; app.danceIcons = {};
+  for (const d of DANCES) { sol.dance(d.id, (d.pic + d.beats) * 60 / d.bpm); R.setRenderTarget(rd); R.setClearColor(0, 0); R.clear(); R.render(s, cam); R.readRenderTargetPixels(rd, 0, 0, n, n, px); const cv = document.createElement('canvas'); cv.width = cv.height = n; const x = cv.getContext('2d'), im = x.createImageData(n, n); for (let y = 0; y < n; y++) im.data.set(px.subarray((n - 1 - y) * n * 4, (n - y) * n * 4), y * n * 4); x.putImageData(im, 0, 0); app.danceIcons[d.id] = cv.toDataURL(); }
+  sol.dispose(); rd.dispose(); R.setRenderTarget(null); rt.dispose(); R.toneMapping = tm; app.icons = out;
 }
 
 app.boot = async () => { app.applyQuality(); icons(); await setWorld('qasr', 'Préparation du terrain'); app.state = 'menu'; app.ui.show('menu'); requestAnimationFrame(frame); };

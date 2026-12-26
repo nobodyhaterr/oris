@@ -4,16 +4,18 @@ import { Body, FL } from './player.js';
 import { Soldier } from './soldier.js';
 import { Effects } from './effects.js';
 import { OPTICS } from './guns.js';
+import { DANCE } from './dances.js';
 
 const V3 = THREE.Vector3, rad = THREE.MathUtils.degToRad, wrap = a => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ro = new V3(), rd = new V3(), tmp = new V3(), nor = new V3(), ball = new THREE.Sphere(new V3(), 1.5), proj = new THREE.Matrix4();
 
 class Entity {
-  constructor(info, game) { this.id = info.id; this.g = game; this.buf = []; this.alive = false; this.pos = new V3(); this.vel = new V3(); this.yaw = this.pitch = 0; this.fl = 0; this.w = info.lo.p; this.stepN = 0; this.visT = this.visAt = 0; this.skip = 0; this.vis = false; this.probeAt = Math.random() * .3; this.seen = 0; this.set(info); }
+  constructor(info, game) { this.id = info.id; this.g = game; this.buf = []; this.alive = false; this.pos = new V3(); this.vel = new V3(); this.yaw = this.pitch = 0; this.fl = 0; this.w = info.lo.p; this.stepN = 0; this.visT = this.visAt = 0; this.skip = 0; this.vis = false; this.probeAt = Math.random() * .3; this.seen = 0; this.set(info); if (info.em) this.dance(info.em[0], info.em[1]); }
+  dance(id, since = 0) { this.em = id && DANCE[id] ? { id, at: performance.now() / 1000 - since } : null; this.tune?.stop(); this.tune = null; }
   set(info) { this.info = info; if (this.sol) this.sol.setLook(info.look); }
   ensure() { if (!this.sol) { this.sol = new Soldier(this.info.look, { low: true, cheap: this.g.app.q.cheap }); this.g.world.scene.add(this.sol.root); } return this.sol; }
   gun(w) { const lo = this.info.lo, main = w === lo.p; this.w = w; this.ensure().setGun(w, w === 'knife' ? 'iron' : main ? lo.po : lo.so, w === 'knife' ? 0 : lo.sup, lo.fin); }
-  spawn(m) { this.info.lo = m.lo; this.buf.length = 0; this.alive = true; this.ensure().revive(); this.gun(m.lo.p); this.pos.set(m.x, m.y, m.z); this.yaw = m.yaw; this.sol.root.visible = true; this.sol.root.position.copy(this.pos); }
+  spawn(m) { this.info.lo = m.lo; this.buf.length = 0; this.alive = true; this.dance(); this.ensure().revive(); this.gun(m.lo.p); this.pos.set(m.x, m.y, m.z); this.yaw = m.yaw; this.sol.root.visible = true; this.sol.root.position.copy(this.pos); }
   // Vrai si au moins un point autour du soldat est visible depuis la caméra (marge de 0,75 m).
   peek(c) {
     const p = this.pos, dx = p.x - c.x, dz = p.z - c.z, l = Math.hypot(dx, dz) || 1, sx = -dz / l * .75, sz = dx / l * .75, o = this.g.world.occ;
@@ -36,12 +38,13 @@ class Entity {
     S.root.position.copy(this.pos); S.root.rotation.y = this.yaw; const s = Math.sin(this.yaw), o = Math.cos(this.yaw), d = cam.distanceTo(this.pos);
     const q = this.g.app.q, vis = this.see(dt, cam, d), z = d * this.g.zoomK, sp = Math.hypot(this.vel.x, this.vel.z); this.show(vis); this.vis = vis; this.rl -= dt;
     const every = z < q.pose[0] ? 1 : z < q.pose[1] ? 2 : 3, late = (this.skipDt || 0) + dt;
-    if (!vis) { S.idle(dt, sp); this.skipDt = 9; this.skip = 0; }
+    if (this.em) { const e = this.em, since = performance.now() / 1000 - e.at; if (d < 45 && !this.tune) this.tune = this.g.app.audio.music(e.id, { x: this.pos.x, y: this.pos.y + 1.2, z: this.pos.z }, since); else if (d > 55 && this.tune) { this.tune.stop(); this.tune = null; } if (vis) { S.detail(z < q.lod[0] ? 1 : z < q.lod[1] ? 2 : 3); S.dance(e.id, since); this.skipDt = 9; } }
+    else if (!vis) { S.idle(dt, sp); this.skipDt = 9; this.skip = 0; }
     else { S.detail(z < q.lod[0] ? 1 : z < q.lod[1] ? 2 : 3); if (++this.skip < every && this.skipDt < 9) this.skipDt = late; else { this.skip = 0; this.skipDt = 0; S.pose(Math.min(late, .1), { mx: this.vel.x * o - this.vel.z * s, mz: -this.vel.x * s - this.vel.z * o, pitch: this.pitch, crouch: this.fl & FL.CROUCH, sprint: this.fl & FL.SPRINT, air: this.fl & FL.AIR, slide: this.fl & FL.SLIDE, ads: this.fl & FL.ADS, reload: this.fl & FL.RELOAD || this.rl > 0, lean: this.fl & FL.LEANL ? -1 : this.fl & FL.LEANR ? 1 : 0 }); } }
     const n = Math.floor(S.phase * 2); if (n !== this.stepN) { this.stepN = n; if (S.spd > 2.6 && !(this.fl & (FL.AIR | FL.SLIDE)) && d < 26) this.g.app.audio.step(this.g.floor(this.pos), this.pos, this.fl & FL.CROUCH ? .25 : S.spd > 5 ? 1.7 : 1.1); }
     if (vis && (this.probeAt -= dt) < 0) { this.probeAt = .22; this.g.world.probe(this.pos.x, this.pos.y + 1.1, this.pos.z, S.probe.value); }
   }
-  dispose() { this.sol?.dispose(); }
+  dispose() { this.tune?.stop(); this.sol?.dispose(); }
 }
 
 export class Game {
@@ -52,13 +55,34 @@ export class Game {
     this.ents.clear(); for (const n of this.nades.values()) n.parent?.remove(n); this.nades.clear(); this.alive = false; this.state = room.state; this.endAt = performance.now() / 1000 + room.left; this.scores = room.scores; this.pts = room.pts; this.me = null; this.killer = null; this.off = null;
     for (const p of room.players) this.join(p); for (const s of room.smokes || []) this.fx.smoke(new V3(s[0], s[1], s[2]), s[3]); this.app.vm.attach(world); this.app.vm.setLook(this.app.S.look); this.app.ui.hud(this); this.deadAt = performance.now() / 1000; this.view = this.app.spot(world.map.id);
   }
-  leave() { for (const n of this.nades.values()) n.parent?.remove(n); this.nades.clear(); this.tasks = null; for (const e of this.ents.values()) e.dispose(); this.ents.clear(); this.corpse?.dispose(); this.corpse = null; this.alive = false; }
+  leave() { for (const n of this.nades.values()) n.parent?.remove(n); this.nades.clear(); this.tasks = null; for (const e of this.ents.values()) e.dispose(); this.ents.clear(); this.corpse?.dispose(); this.corpse = null; this.stopDance(true); this.alive = false; }
   join(p) { if (p.id === this.you) { this.me = p; return; } this.ents.get(p.id)?.dispose(); this.ents.set(p.id, new Entity(p, this)); }
   foe(i) { return i.tm !== this.me.tm; }
   info(id) { return id === this.you ? this.me : this.ents.get(id)?.info; }
   players() { return [this.me, ...[...this.ents.values()].map(e => e.info)].filter(Boolean); }
   floor(p) { const m = this.world.physics.ray(p.x, p.y + .4, p.z, 0, -1, 0, 1.2).m; return m === 'ground' || !m ? this.surface(p.x, p.z) : ['plaster', 'brick', 'rock', 'tile', 'paving'].includes(m) ? 'concrete' : m; }
   surface(x, z) { const f = this.world.floors ||= this.world.map.boxes.filter(b => !(b[9] & 1) && b[4] <= .06 && b[1] < .1); for (const b of f) if (Math.abs(x - b[0]) < b[3] / 2 && Math.abs(z - b[2]) < b[5] / 2) return ['tile', 'paving', 'asphalt'].includes(b[7]) ? 'concrete' : b[7]; const g = this.world.map.ground.m; return g === 'asphalt' ? 'wet' : g; }
+
+  // ---- danses ------------------------------------------------------------
+  startDance(id) {
+    const b = this.body, A = this.app; if (!this.alive || !b.ground || b.mantle || b.slide > 0) return; this.stopDance(true); A.ui.target(''); A.input.auto.clear(); this.reload = 0; A.vm.reload = null; this.ads = false; b.v.x = b.v.z = 0;
+    const s = this.actor = new Soldier(A.S.look, { low: true, cheap: A.q.cheap }), now = performance.now() / 1000; s.detail(1); s.root.position.set(b.p.x, b.p.y, b.p.z); s.root.rotation.y = b.yaw; this.world.scene.add(s.root); this.world.probe(b.p.x, b.p.y + 1.1, b.p.z, s.probe.value);
+    this.em = { id, at: now }; this.orbit = { yaw: b.yaw + Math.PI, pitch: -.12, d: .6 }; this.tune = A.audio.music(id, { x: b.p.x, y: b.p.y + 1.2, z: b.p.z }, 0); A.net.send({ t: 'em', d: id });
+  }
+  stopDance(silent) { if (!this.em) return; this.em = null; this.tune?.stop(); this.tune = null; this.actor?.dispose(); this.actor = null; if (!silent) this.app.net.send({ t: 'em', d: '' }); }
+  // Caméra extérieure autour d'un point, qui se rapproche devant un mur.
+  outside(cam, x, y, z, yaw, pitch, dist, dt) {
+    const o = this.orbit ||= { d: dist }, c = Math.cos(pitch), bx = Math.sin(yaw) * c, by = -Math.sin(pitch), bz = Math.cos(yaw) * c, free = Math.max(.35, Math.min(dist, this.world.physics.ray(x, y, z, bx, by, bz, dist + .35).t - .3));
+    o.d += (free - o.d) * (free < o.d ? 1 : Math.min(1, dt * 7)); cam.position.set(x + bx * o.d, Math.max(.2, y + by * o.d), z + bz * o.d); cam.rotation.set(pitch, yaw, 0, 'YXZ');
+  }
+  // Roue des danses : B ouvre, la souris choisit, un clic (ou relâcher B) valide.
+  wheel(inp) {
+    const ui = this.app.ui, w = this.pick; if (inp.hit.has('KeyB')) { if (w) return this.closeWheel(); this.pick = { x: 0, y: 0, at: performance.now(), i: -1 }; ui.wheel(true); return; }
+    if (!w) return; const L = Math.hypot(w.x += inp.dx, w.y += inp.dy), n = ui.dances.length; if (L > 110) { w.x *= 110 / L; w.y *= 110 / L; } if (L > 34) w.i = Math.round((Math.atan2(w.x, -w.y) / (2 * Math.PI) + 1) * n) % n; for (let i = 0; i < n; i++) if (inp.hit.has('Digit' + (i + 1))) { w.i = i; w.go = true; } ui.wheelAt(w.i, w.x, w.y);
+    const held = performance.now() - w.at > 260; if (inp.click[0] || inp.tap || w.go || w.held && !inp.k.has('KeyB')) { const d = ui.dances[w.i]; this.closeWheel(); if (d) this.startDance(d.id); } else if (inp.click[2] || inp.hit.has('Escape')) this.closeWheel(); w.held = held && inp.k.has('KeyB');
+    inp.dx = inp.dy = inp.wheel = 0; inp.fire = inp.tap = inp.aim = false; for (let i = 1; i <= 9; i++) inp.hit.delete('Digit' + i);
+  }
+  closeWheel() { this.pick = null; this.app.ui.wheel(false); }
 
   // ---- armes -----------------------------------------------------------
   get wd() { return this.app.W[this.cur]; }
@@ -101,7 +125,9 @@ export class Game {
     const A = this.app, S = A.S, inp = A.input, b = this.body, ph = this.world.physics, now = performance.now() / 1000; if (!this.me) return;
     if (this.tasks) { const due = []; this.tasks = this.tasks.filter(t => (t[0] -= dt) > 0 || (due.push(t), false)); for (const t of due) t[1](); }
     const play = this.alive && this.state === 'play'; let zoom = 1; const want = S.fov;
-    if (play) {
+    if (this.pick && !(play && inp.locked && inp.on)) this.closeWheel(); if (play && inp.on && inp.locked) this.wheel(inp); if (this.em && (!play || !this.pick && (inp.tap || inp.click[2] || ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyC', 'KeyG', 'KeyV', 'KeyR', 'KeyQ', 'KeyE'].some(k => inp.hit.has(k))))) { this.stopDance(); inp.fire = inp.tap = false; inp.click.fill(false); }
+    this.third = !!this.em; if (play && this.em) this.danceFrame(dt, cam, inp);
+    else if (play) {
       const w = this.wd, op = this.optic(), active = inp.on && inp.locked; this.ready -= dt; this.cd = Math.max(this.cd - dt, -.02);
       this.ads = active && inp.aim && this.cur !== 'knife' && this.reload <= 0 && !b.mantle && this.ready < .1; const z = OPTICS[op][1], big = op === 'acog' || op === 'scope'; zoom = 1 + (z - 1) * Math.pow(A.vm.ads, 1.5); if (big && A.vm.ads < .82) zoom = 1 + A.vm.ads * .25;
       const fovR = Math.tan(rad(this.fov / 2)) / Math.tan(rad(want / 2)); if (active) b.look(inp, S.sens, zoom > 1.1 ? fovR * S.adsSens : 1, S.inv);
@@ -133,6 +159,11 @@ export class Game {
     for (const n of this.nades.values()) { n.position.lerp(n.to, Math.min(1, dt * 22)); n.rotation.x += dt * 9; }
     A.audio.ear = cam.position; A.audio.listen(cam.position, new V3(0, 0, -1).applyQuaternion(cam.quaternion));
   }
+  danceFrame(dt, cam, inp) {
+    const b = this.body, S = this.app.S, o = this.orbit, now = performance.now() / 1000, k = .0022 * S.sens; o.yaw -= inp.dx * k; o.pitch = clamp(o.pitch - inp.dy * k * (S.inv ? -1 : 1), -1.1, .35); b.move(dt, STILL, this.world.physics, { mult: 1 }); b.view(dt);
+    const s = this.actor; s.root.position.set(b.p.x, b.p.y, b.p.z); s.dance(this.em.id, now - this.em.at); this.outside(cam, b.p.x, b.p.y + 1.15, b.p.z, o.yaw, o.pitch, 2.7, dt); this.scoped = false;
+    if ((this.sendAt = (this.sendAt || 0) - dt) <= 0) { this.sendAt = 1 / 15; this.app.net.send({ t: 's', x: +b.p.x.toFixed(3), y: +b.p.y.toFixed(3), z: +b.p.z.toFixed(3), yaw: +b.yaw.toFixed(4), pitch: 0, fl: 0, w: this.cur }); }
+  }
   look() { const r = this.trace(this.body.cam, this.body.dir, 60); this.app.ui.target(r.ent && !this.app.vm.reload ? r.ent.info.n : ''); }
 
   // ---- messages ----------------------------------------------------------
@@ -157,21 +188,23 @@ export class Game {
       case 'pj': this.join(m.p); if (!m.p.bot) ui.feedText(`${m.p.n} rejoint la partie`); break;
       case 'pl': { const e = this.ents.get(m.id); if (e) { if (!e.info.bot) ui.feedText(`${e.info.n} a quitté la partie`); e.dispose(); this.ents.delete(m.id); } break; }
       case 'pi': if (m.p.id === this.you) { const al = this.me.al; this.me = { ...m.p, al, lo: this.alive ? this.lo : m.p.lo }; } else { const e = this.ents.get(m.p.id); if (e) e.set({ ...m.p, lo: e.alive ? e.info.lo : m.p.lo }); } break;
+      case 'em': this.ents.get(m.id)?.dance(m.d); break;
       case 'say': ui.chat(this.info(m.id), m.s); break;
       case 'tp': this.body.p.x = m.x; this.body.p.y = m.y; this.body.p.z = m.z; break;
-      case 'end': this.state = 'end'; this.scores = m.sc; this.alive = false; ui.end(this, m); break;
+      case 'end': this.stopDance(true); for (const e of this.ents.values()) e.dance(); this.state = 'end'; this.scores = m.sc; this.alive = false; ui.end(this, m); break;
     }
   }
   // Applique un nouveau niveau de qualité aux soldats présents.
   restyle() { for (const e of this.ents.values()) e.sol?.cheap(!!this.app.q.cheap); this.corpse?.cheap(!!this.app.q.cheap); this.fx?.blobs([]); }
   killed(m) {
     const v = this.info(m.v), by = this.info(m.by), A = this.app; if (!v || !by) return; v.d++; v.al = 0; this.scores = m.sc; if (m.v !== m.by) { by.k++; by.s += m.pts; } A.ui.feed(v, by, m, this);
-    if (m.v === this.you) { this.alive = false; this.deadAt = performance.now() / 1000; this.camIn = true; this.killer = m.by !== this.you ? m.by : null; this.reload = 0; A.vm.reload = null; const s = this.corpse = new Soldier(this.app.S.look, { low: true, cheap: this.app.q.cheap }); s.detail(1); s.root.position.set(this.body.p.x, this.world.physics.ground(this.body.p.x, this.body.p.z, this.body.p.y + .3), this.body.p.z); s.root.rotation.y = this.body.yaw; s.setGun(this.cur || this.lo.p, 'iron', 0, this.lo.fin); this.world.scene.add(s.root); s.pose(.01, { mx: 0, mz: 0, pitch: 0 }); this.die(s, m, this.body.yaw); this.world.probe(this.body.p.x, this.body.p.y + 1, this.body.p.z, s.probe.value); A.ui.dead(by, m, this); }
-    else { const e = this.ents.get(m.v); if (e?.sol) { e.alive = false; e.sol.dead || this.die(e.sol, m, e.yaw); } }
+    if (m.v === this.you) { this.stopDance(true); this.alive = false; this.deadAt = performance.now() / 1000; this.camIn = true; this.killer = m.by !== this.you ? m.by : null; this.reload = 0; A.vm.reload = null; const s = this.corpse = new Soldier(this.app.S.look, { low: true, cheap: this.app.q.cheap }); s.detail(1); s.root.position.set(this.body.p.x, this.world.physics.ground(this.body.p.x, this.body.p.z, this.body.p.y + .3), this.body.p.z); s.root.rotation.y = this.body.yaw; s.setGun(this.cur || this.lo.p, 'iron', 0, this.lo.fin); this.world.scene.add(s.root); s.pose(.01, { mx: 0, mz: 0, pitch: 0 }); this.die(s, m, this.body.yaw); this.world.probe(this.body.p.x, this.body.p.y + 1, this.body.p.z, s.probe.value); A.ui.dead(by, m, this); }
+    else { const e = this.ents.get(m.v); if (e) e.dance(); if (e?.sol) { e.alive = false; e.sol.dead || this.die(e.sol, m, e.yaw); } }
     if (m.by === this.you && m.v !== this.you) { const now = performance.now() / 1000; this.multi = now - (this.lastK || -9) < 4.5 ? (this.multi || 1) + 1 : 1; this.lastK = now; A.ui.kill(v, m, this.multi); }
   }
   die(s, m, yaw) { const l = Math.hypot(m.x, m.z) || 1, x = m.x / l, z = m.z / l, c = Math.cos(yaw), n = Math.sin(yaw); s.die(x * c - z * n || .01, x * n + z * c); }
 }
+const STILL = { down: () => false, k: new Set(), hit: new Set(), pad: false };
 const rnd = (a, b) => a + Math.random() * (b - a);
 const NM = new THREE.MeshStandardMaterial({ color: '#3f4a30', roughness: .7 }), SM = new THREE.MeshStandardMaterial({ color: '#7d8488', roughness: .6 });
 function nadeMesh(k) { const m = k === 'smoke' ? new THREE.Mesh(new THREE.CylinderGeometry(.032, .032, .13, 12), SM) : new THREE.Mesh(new THREE.SphereGeometry(.045, 12, 10), NM), c = new THREE.Mesh(new THREE.CylinderGeometry(.014, .018, .035, 8), SM); c.position.y = k === 'smoke' ? .08 : .055; m.add(c); m.castShadow = true; return m; }

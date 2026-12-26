@@ -5,6 +5,7 @@ import { camo, CAMOS } from './textures.js';
 import { lit } from './world.js';
 import { buildGun, gunMaterials, gunMono } from './guns.js';
 import { weldGeometry } from './quality.js';
+import { dancePose, AT } from './dances.js';
 
 const P = Math.PI, Q = P / 2, V3 = THREE.Vector3;
 export const LOOK = {
@@ -209,7 +210,7 @@ export class Soldier {
 
   // o : vitesse locale mx (droite) / mz (avant), pitch, crouch, sprint, air, slide, ads, reload, lean
   pose(dt, o) {
-    this.t += dt; const b = this.bones, k = Math.min(1, dt * 11), g = this.gun?.info, sp = Math.hypot(o.mx, o.mz);
+    this.gunRoot.visible = true; this.t += dt; const b = this.bones, k = Math.min(1, dt * 11), g = this.gun?.info, sp = Math.hypot(o.mx, o.mz);
     const L = (n, v, s = k) => this[n] += (v - this[n]) * s;
     L('spd', sp); L('mx', o.mx); L('mz', o.mz); L('sprint', o.sprint && sp > 3 ? 1 : 0); L('crouch', o.crouch ? 1 : o.slide ? 1.25 : 0); L('air', o.air ? 1 : 0); L('reload', o.reload ? 1 : 0, Math.min(1, dt * 7)); L('lean', o.lean || 0); L('adsK', o.ads ? 1 : 0); this.kick *= Math.exp(-dt * 16);
     const D = this.dead ? Math.min(1, (this.dead += dt) / .75) : 0, fall = D * D * (3 - 2 * D);
@@ -262,8 +263,28 @@ export class Soldier {
       // repos de la main : poignet vers +y, soit une rotation de -90° autour de x
       q1.copy(hq2).multiply(q2.setFromAxisAngle(XAX, Q)); if (fall > .5) q1.copy(b[ua + 1].wq); b[ua + 2].quaternion.copy(q2.copy(b[ua + 1].wq).invert().multiply(q1));
     }
-    hips.updateMatrixWorld(true);
-    this.head.setFromMatrixPosition(b[B.head].matrixWorld).add(a1.set(0, .085, 0).applyQuaternion(q1.setFromRotationMatrix(b[B.head].matrixWorld))); this.pelvis.setFromMatrixPosition(hips.matrixWorld); this.neckP.setFromMatrixPosition(b[B.neck].matrixWorld);
+    hips.updateMatrixWorld(true); this.track();
+  }
+
+  // Danse : `t` = secondes depuis le début. L'arme est rangée le temps de la danse.
+  dance(id, t) {
+    const v = dancePose(id, t), b = this.bones, rot = (n, o, k, y = 0) => b[n].quaternion.setFromEuler(e1.set(-v[o] * k, -v[o + 1] * k + y, -v[o + 2] * k, 'YXZ'));
+    this.spd = this.mx = this.mz = this.crouch = this.sprint = this.air = this.reload = this.lean = 0; this.gunRoot.visible = false; this.poseAt.copy(this.root.position);
+    const hips = b[B.hips]; hips.position.set(v[AT.h], .93 + v[AT.h + 1], -v[AT.h + 2]); rot(B.hips, AT.r, 1); rot(B.spine, AT.t, .5); rot(B.chest, AT.t, .5); rot(B.neck, AT.n, .4); rot(B.head, AT.n, .6);
+    this.root.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(this.root.matrixWorld).invert(), at = n => new V3().setFromMatrixPosition(b[n].matrixWorld).applyMatrix4(inv), rq = new THREE.Quaternion().copy(this.root.quaternion).invert(), qOf = n => new THREE.Quaternion().setFromRotationMatrix(b[n].matrixWorld).premultiply(rq);
+    const hq = qOf(B.hips), cq = qOf(B.chest), to = (o, s) => new V3(v[o] * s, v[o + 1], -v[o + 2]);
+    for (let i = 0; i < 2; i++) {
+      const s = i ? -1 : 1, th = i ? B.thL : B.thR, F = i ? AT.f : AT.F, hip = at(th), foot = to(F, s), pole = to(i ? AT.k : AT.K, s).normalize(), kn = this.knees[i]; foot.y += .08;
+      const end = reach(hip, foot, pole, .43, .41, kn).clone(), front = pole.clone(); aim(b[th], hip, kn, front, hq); aim(b[th + 1], kn, end, front, b[th].wq);
+      q1.setFromEuler(e1.set(-v[F + 3], -s * v[F + 4], 0, 'YXZ')); b[th + 2].quaternion.copy(q2.copy(b[th + 1].wq).invert().multiply(q1)); this.feet[i].copy(end);
+      const ua = i ? B.uaL : B.uaR, sh = at(ua), hand = to(i ? AT.a : AT.A, s).applyQuaternion(cq).add(sh), ep = to(i ? AT.e : AT.E, s).applyQuaternion(cq).normalize(), el = new V3(), he = reach(sh, hand, ep, .28, .26, el).clone(), dir = he.clone().sub(sh).normalize();
+      ep.addScaledVector(dir, -ep.dot(dir)).normalize().negate(); aim(b[ua], sh, el, ep, cq); aim(b[ua + 1], el, he, ep, b[ua].wq); b[ua + 2].quaternion.identity();
+    }
+    hips.updateMatrixWorld(true); this.track();
+  }
+  // Points utilisés pour les impacts.
+  track() {
+    const b = this.bones; this.head.setFromMatrixPosition(b[B.head].matrixWorld).add(a1.set(0, .085, 0).applyQuaternion(q1.setFromRotationMatrix(b[B.head].matrixWorld))); this.pelvis.setFromMatrixPosition(b[B.hips].matrixWorld); this.neckP.setFromMatrixPosition(b[B.neck].matrixWorld);
     for (const l of [this.feet, this.knees]) for (const v of l) v.applyMatrix4(this.root.matrixWorld);
   }
 

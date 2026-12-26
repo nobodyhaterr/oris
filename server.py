@@ -35,6 +35,7 @@ MODES = {"tdm": ("Match à mort par équipes", 60), "ffa": ("Mêlée générale"
 TICK = 1 / 30
 MAX_PLAYERS = 16
 CROUCH, SPRINT, ADS, AIR, SLIDE, RELOAD, LEANL, LEANR = 1, 2, 4, 8, 16, 32, 64, 128
+DANCES = {"floss", "fresh", "billy", "justice", "hips", "rage"}       # mêmes noms que dans dances.js
 START = time.perf_counter()
 
 
@@ -133,6 +134,7 @@ class Player:
         self.fl, self.cur, self.hp, self.alive = 0, "m4", 100, False
         self.hist = []
         self.moved = 0
+        self.dance = None            # (nom, début, x, z)
         self.reset()
 
     def reset(self):
@@ -148,8 +150,11 @@ class Player:
         return self.y + (1.12 if self.fl & CROUCH else .75 if self.fl & SLIDE else 1.62)
 
     def info(self):
-        return {"id": self.id, "n": self.name, "tm": self.team, "look": self.look, "lo": self.lo, "bot": 1 if self.brain else 0,
-                "k": self.k, "d": self.d, "a": self.a, "s": self.score, "al": 1 if self.alive else 0}
+        o = {"id": self.id, "n": self.name, "tm": self.team, "look": self.look, "lo": self.lo, "bot": 1 if self.brain else 0,
+             "k": self.k, "d": self.d, "a": self.a, "s": self.score, "al": 1 if self.alive else 0}
+        if self.dance:
+            o["em"] = [self.dance[0], round(now() - self.dance[1], 2)]
+        return o
 
     def send(self, o):
         if self.sock:
@@ -288,6 +293,7 @@ class Room:
             p.yaw = math.atan2(p.x, p.z)       # vers le centre
         p.hp, p.alive, p.fl, p.cur = 100, True, 0, p.lo["p"]
         p.nades, p.streak, p.damaged, p.hist = 2, 0, {}, []
+        p.dance = None
         p.safe_until, p.moved = now() + 1.8, now()
         if p.brain:
             p.brain.spawned()
@@ -317,6 +323,7 @@ class Room:
 
     def kill(self, v, by, w, head=False):
         v.alive = False
+        v.dance = None
         v.d += 1
         v.respawn = now() + (3.6 if self.mode != "ffa" else 3)
         pts = 0
@@ -342,8 +349,15 @@ class Room:
         if self.mode == "ffa" and by.k >= self.limit:
             self.finish()
 
+    def set_dance(self, p, name):
+        """Lance ou arrête une danse, et prévient les autres joueurs."""
+        if name or p.dance:
+            p.dance = (name, now(), p.x, p.z) if name else None
+            self.cast({"t": "em", "id": p.id, "d": name or ""}, p)
+
     def fire(self, p, w, ends, hits):
         """Relaie un tir déjà validé et applique ses dégâts."""
+        self.set_dance(p, None)
         p.shot_at = now()
         self.cast({"t": "f", "id": p.id, "w": w, "e": ends}, p)
         wd = WEAPONS[w]
@@ -526,6 +540,8 @@ class Room:
                 p.moved = t
                 return
             p.x, p.y, p.z, p.moved = x, y, z, t
+            if p.dance and math.hypot(x - p.dance[2], z - p.dance[3]) > 1.2:
+                self.set_dance(p, None)
             p.yaw, p.pitch = num(m.get("yaw"), -1e4, 1e4), num(m.get("pitch"), -1.6, 1.6)
             p.fl = int(num(m.get("fl"), 0, 255))
             if m.get("w") in (p.lo["p"], p.lo["s"], "knife"):
@@ -543,6 +559,9 @@ class Room:
         elif k == "lo":
             p.set_loadout(m.get("lo"))
             self.cast({"t": "pi", "p": p.info()})
+        elif k == "em" and p.alive and self.state == "play":
+            if m.get("d") in DANCES or not m.get("d"):
+                self.set_dance(p, m.get("d"))
         elif k == "rl" and p.alive:
             self.cast({"t": "rl", "id": p.id}, p)
         elif k == "say":
