@@ -6,7 +6,11 @@ import random
 
 WEAPONS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "weapons.json"), encoding="utf-8"))
 BOT_NAMES = ["Faucon", "Mistral", "Lynx", "Corsaire", "Vipère", "Granite", "Ombre", "Sirocco", "Titan", "Renard", "Cobalt", "Tonnerre",
-             "Écho", "Loup", "Rafale", "Dague", "Orage", "Condor", "Silex", "Bison", "Nomade", "Phénix", "Glacier", "Mamba"]
+             "Écho", "Loup", "Rafale", "Dague", "Orage", "Condor", "Silex", "Bison", "Nomade", "Phénix", "Glacier", "Mamba",
+             "Basalte", "Comète", "Épervier", "Fjord", "Geai", "Hydre", "Iguane", "Jaguar", "Kestrel", "Lichen", "Météore", "Narval",
+             "Onyx", "Puma", "Quartz", "Requin", "Saphir", "Tigre", "Utah", "Varan", "Wapiti", "Yéti", "Zéphyr", "Aigle",
+             "Belette", "Cyclone", "Dragon", "Ébène", "Fauve", "Grizzli", "Harfang", "Isard", "Jade", "Koala", "Lave", "Marlin",
+             "Neige", "Ocelot", "Pirate", "Python", "Roc", "Scorpion", "Tempête", "Usain", "Vautour", "Wagram", "Xénon", "Zibeline"]
 CROUCH, SPRINT, ADS, RELOAD = 1, 2, 4, 32
 
 # réaction (s), erreur de visée au départ puis stabilisée (rad), vitesse de rotation (rad/s), chance de viser la tête, portée de vue
@@ -22,6 +26,8 @@ def wrap(a):
 
 
 class Brain:
+    sight = 999                  # portée de vue ; réduite sur la grande map
+
     def __init__(self, room, me, diff):
         self.room, self.me, self.lv = room, me, LEVELS[diff]
         self.spawned()
@@ -69,6 +75,8 @@ class Brain:
         for q in self.room.enemies(me):
             dx, dz = q.x - me.x, q.z - me.z
             d = math.hypot(dx, dz)
+            if d > self.sight:
+                continue
             loud = t - q.shot_at < .5 and not q.lo.get("sup") and d < 45
             off = abs(wrap(math.atan2(-dx, -dz) - me.yaw))
             if off > 1.15 and d > (3 if q.fl & CROUCH else 5.5):
@@ -98,7 +106,7 @@ class Brain:
         a = self.world.nearest(self.me.x, self.me.y, self.me.z)
         if a is None or node is None:
             return False
-        p = self.world.path(a, node)
+        p = (self.world.route if self.world.cn > 1 else self.world.path)(a, node)
         if p is None:
             return False
         if p:                       # ne coupe pas les angles de mur en rejoignant le chemin
@@ -243,7 +251,7 @@ class Brain:
             self.reload_until = t + w["reloadEmpty"] * (w["mag"] * .7 if w.get("shell") else 1)
             self.mag = w["mag"]
             reloading = True
-            self.room.cast({"t": "rl", "id": me.id})
+            self.room.near({"t": "rl", "id": me.id}, me.x, me.z)
             if fight and random.random() < lv["cover"] and self.find_cover((q.x, q.y, q.z)):
                 self.in_cover = True
 
@@ -342,8 +350,15 @@ class Brain:
             if self.path and math.hypot(me.x - self.stuck[0], me.z - self.stuck[1]) < .3 and not fight:
                 self.path, self.goal_at = [], 0
             self.stuck, self.stuck_at = (me.x, me.z), t + 1.5
-        # évite de se superposer aux autres
-        for o in self.room.players.values():
+        self.settle(dt)
+        if reloading:
+            fl |= RELOAD
+        me.fl = fl
+
+    def settle(self, dt, others=None):
+        """Évite de se superposer aux autres, puis suit le sol."""
+        me = self.me
+        for o in self.room.players.values() if others is None else others:
             if o is not me and o.alive:
                 dx, dz = me.x - o.x, me.z - o.z
                 s = dx * dx + dz * dz
@@ -357,9 +372,6 @@ class Brain:
         else:
             self.vy -= 15 * dt
             me.y = max(gy, me.y + self.vy * dt)
-        if reloading:
-            fl |= RELOAD
-        me.fl = fl
 
     def lob(self, to):
         me = self.me
@@ -373,4 +385,4 @@ class Brain:
             return
         me.nades -= 1
         self.room.throw(me, me.lo["g"], o, (dx / d * math.cos(el) * v, math.sin(el) * v, dz / d * math.cos(el) * v))
-        self.room.cast({"t": "gt", "id": me.id})
+        self.room.near({"t": "gt", "id": me.id}, me.x, me.z)

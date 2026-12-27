@@ -42,7 +42,7 @@ export class ViewModel {
     const s = this.gun.info.sight, dot = s && ['reddot', 'holo'].includes(optic); this.ret.visible = !!dot; if (dot) { this.ret.material.map = reticleTexture(ret, retColor); this.ret.material.needsUpdate = true; this.ret.position.set(0, s[1], -s[0] + .004); this.ret.scale.setScalar(s[2] * (optic === 'holo' ? 2 : 1.7)); }
   }
 
-  fire(w) { const k = Math.min(1.6, .55 + w.kick * .32); this.vkz += .55 * k; this.vkx += 1.5 * k * (this.ads > .5 ? .35 : 1); this.ky = (Math.random() - .5) * .03 * k; this.bolt = 1; if (this.gun.info.boltAction || this.gun.info.pump) this.cycle = 0; if (!this.gun.info.knife) { this.flash.visible = true; this.flash.rotation.z = Math.random() * 6; this.flT = .035; this.fl.intensity = 3; } }
+  fire(w) { const k = Math.min(1.6, .55 + w.kick * .32); this.vkz += .55 * k; this.vkx += 1.5 * k * (this.ads > .5 ? .35 : 1); this.ky = (Math.random() - .5) * .03 * k; this.bolt = 1; if (this.gun.info.boltAction || this.gun.info.pump) this.cycle = 0; if (!this.gun.info.knife && !this.gun.info.bow) { this.flash.visible = true; this.flash.rotation.z = Math.random() * 6; this.flT = .035; this.fl.intensity = 3; } }
   startReload(d, empty, shell) { this.reload = { t: 0, d, empty, shell }; }
 
   update(dt, o) {
@@ -53,7 +53,7 @@ export class ViewModel {
     const eq = 1 - ease(this.eq), R = this.reload; let r = 0, off = new V3(), rot = new V3();
     if (R) { R.t += dt; if (R.t >= R.d) this.reload = null; r = clamp(R.t / R.d); }
 
-    const pistol = I.pistol, hip = I.knife ? [.13, -.14, -.3] : pistol ? [.1, -.125, -.38] : [.104, -.150, -.245], az = pistol ? -.36 : g.id === 'ak47' ? -.115 : I.sight ? I.sight[0] - .2 : -.17; const fv = 56 - 11 * A; if (Math.abs(this.cam.fov - fv) > .05) { this.cam.fov = fv; this.cam.updateProjectionMatrix(); }
+    const pistol = I.pistol, hip = I.knife ? [.13, -.14, -.3] : I.item && !pistol ? [.12, -.12, -.36] : I.bow ? [.07, -.1, -.2] : pistol ? [.1, -.125, -.38] : [.104, -.150, -.245], az = pistol ? -.36 : g.id === 'ak47' ? -.115 : I.sight ? I.sight[0] - .2 : -.17; const fv = 56 - 11 * A; if (Math.abs(this.cam.fov - fv) > .05) { this.cam.fov = fv; this.cam.updateProjectionMatrix(); }
     const tilt = R ? Math.sin(clamp(r / .82) * P) ** .7 : 0, thr = this.throwT < .7 ? Math.sin(this.throwT / .7 * P) : 0, S = this.sp * h * (1 - tilt);
     off.set(hip[0] * h + bx + this.sx * .35 * h, hip[1] * h - I.eye * A + by + br + this.sy * .3 * h, hip[2] * h + az * A);
     off.y -= eq * .22 + this.land * .05 + thr * .1; off.z += this.kz * (h * .6 + .4);
@@ -70,7 +70,7 @@ export class ViewModel {
     if (g.bolt && !I.boltAction) g.bolt.position.z = boltZ;
 
     // rechargement : la main gauche retire puis remet le chargeur
-    let lhRot = pistol ? [.3, -.55, 0] : [P / 2 + .15, 0, 1.35], magOff = 0, hand = 0;
+    let lhRot = I.bow ? [.2, -.15, 0] : pistol ? [.3, -.55, 0] : [P / 2 + .15, 0, 1.35], magOff = 0, hand = 0;
     if (R && g.mag) {
       if (R.shell) { const k = r, q = seg(k, 0, .35), b = seg(k, .72, 1); hold.lerp(new V3(-.02, -.12, -.08), q * (1 - b)); const u = seg(k, .35, .7) * (1 - b); hold.lerp(new V3(0, -.03, -.09), u); hand = q * (1 - b); }
       else { const out = seg(r, .17, .33), inn = seg(r, .46, .64), grab = seg(r, .02, .17) * (1 - seg(r, .68, .82)); magOff = out * (1 - inn); const m = new V3(0, I.magAt[1] - (pistol ? .02 : .05), -I.magAt[0]); hand = grab; hold.lerp(m, grab); hold.y -= magOff * .3; hold.x -= magOff * .1; hold.z += magOff * .06; g.mag.position.set(-magOff * .1, -magOff * .3, magOff * .06); g.mag.rotation.set(magOff * .3, 0, magOff * .4); if (R.empty && !I.boltAction) { const c = seg(r, .82, .88) * (1 - seg(r, .92, .97)); if (g.bolt) g.bolt.position.z = c * .045; rot.x += c * .06; hold.lerp(new V3(-.02, .06, .02), seg(r, .74, .84) * (1 - seg(r, .92, 1)) * (pistol ? 1 : .8)); } if (r > .6 && r < .72) rot.x += Math.sin((r - .6) / .12 * P) * .05; }
@@ -83,7 +83,7 @@ export class ViewModel {
     for (const a of this.arms) {
       const s = a.s, left = s < 0, hq = Q2; let p;
       if (!left) { p = new V3(0, I.knife ? 0 : -.042, I.knife ? 0 : .012); hq.setFromEuler(E.set(I.knife ? P / 2 : .28, .12, 0, 'XYZ')); if (trig) { p.lerp(trig.p, trig.k); } }
-      else { p = hold; if (I.knife) { a.h.visible = a.f.visible = a.u.visible = false; continue; } hq.setFromEuler(E.set(lhRot[0] * (1 - hand * .75), lhRot[1], 0, 'YXZ')); hq.multiply(Q1.setFromAxisAngle(YAX, lhRot[2] * (1 - hand * .6))); }
+      else { p = hold; if (I.knife || I.item && !pistol && !(thr > 0)) { a.h.visible = a.f.visible = a.u.visible = false; continue; } hq.setFromEuler(E.set(lhRot[0] * (1 - hand * .75), lhRot[1], 0, 'YXZ')); hq.multiply(Q1.setFromAxisAngle(YAX, lhRot[2] * (1 - hand * .6))); }
       a.h.visible = a.f.visible = a.u.visible = true; const wp = p.clone().applyQuaternion(gp.quaternion).add(gp.position); if (left && thr > 0) { const c = clamp(this.throwT / .7), z = seg(c, .3, .55); wp.lerp(new V3(-.17 + z * .08, .02 + Math.sin(c * P) * .07 - z * .05, -.24 - z * .22), Math.min(1, thr * 1.4)); } const wq = hq.clone().premultiply(gp.quaternion); a.h.position.copy(wp); a.h.quaternion.copy(wq);
       const wr = new V3(s * .03, -.008, .085).applyQuaternion(wq).add(wp), sh = new V3(s * .19, -.27 - this.sp * .02, .12), el = new V3(), pole = new V3(s * .7, -1, .15), end = reach(sh, wr, pole, .31, .285, el).clone();
       const put = (m, from, to) => { m.position.copy(from); m.quaternion.setFromUnitVectors(new V3(0, -1, 0), to.clone().sub(from).normalize()); }; put(a.u, sh, el); put(a.f, el, wr); a.f.scale.y = el.distanceTo(wr) / .245;

@@ -1,7 +1,11 @@
 """Géométrie côté serveur : lignes de vue, hauteur du sol et chemins des bots."""
+import array
 import heapq
+import json
 import math
+import os
 import random
+import zlib
 
 CELL = 4.0
 STEP = .46
@@ -51,7 +55,7 @@ class Relief:
 
 
 class World:
-    def __init__(self, data):
+    def __init__(self, data, nav=True):
         self.data = data
         self.relief = Relief(data["relief"], data["hx"], data["hz"]) if data.get("relief") else None
         self.hx, self.hz = data["hx"], data["hz"]
@@ -69,7 +73,11 @@ class World:
             for gx in range(math.floor((x - ex - .5) / CELL), math.floor((x + ex + .5) / CELL) + 1):
                 for gz in range(math.floor((z - ez - .5) / CELL), math.floor((z + ez + .5) / CELL) + 1):
                     self.grid.setdefault((gx, gz), []).append(i)
-        if not data.get("br"):                             # la grande map a son propre réseau de chemins
+        self.cn = 1                                         # côté des cases de `cells`
+        if data.get("br"):
+            if nav:
+                self._load()
+        else:
             self._nav()
 
     # ---- rayons ----------------------------------------------------------
@@ -233,6 +241,54 @@ class World:
         self.main = seen
         self.main_list = sorted(seen)
 
+    def _load(self):
+        """Grande map : réseau calculé à l'avance par nav.py."""
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ile_nav.bin"), "rb") as f:
+            b = zlib.decompress(f.read())
+        i = b.index(b"\n")
+        h, b = json.loads(b[:i]), memoryview(b)[i + 1:]
+        n, m, self.cn = h["n"], h["l"], 4
+
+        def take(k, size):
+            nonlocal b
+            r, b = array.array(k, bytes(b[:size])), b[size:]
+            return r
+        p, deg, to, cost = take("i", n * 12), take("B", n), take("H", m * 2), take("H", m * 2)
+        self.nodes = [(p[i] / 100, p[i + 1] / 100, p[i + 2] / 100) for i in range(0, n * 3, 3)]
+        self.links, k = [], 0
+        for d in deg:
+            self.links.append([(to[i], cost[i] / 100) for i in range(k, k + d)])
+            k += d
+        self.sky, self.marks, self.nav_tag = take("B", n), h["marks"], h["id"]
+        self.hops = [take("B", n) for _ in self.marks]
+        self.spots = h["spots"]                             # point de passage de chaque butin, ou -1
+        self.cells = {}
+        for i, (x, _, z) in enumerate(self.nodes):
+            self.cells.setdefault((math.floor(x / 4), math.floor(z / 4)), []).append(i)
+        self.main, self.main_list = range(n), range(n)
+
+    def route(self, a, b):
+        """Itinéraire sur la grande map : on suit les étapes précalculées vers un repère proche de `b`, puis A*."""
+        N, L = self.nodes, self.links
+        tx, ty, tz = N[b]
+        if math.hypot(N[a][0] - tx, N[a][2] - tz) + 3 * abs(N[a][1] - ty) < 26:
+            return self.path(a, b, 700)
+        k = min(range(len(self.marks)), key=lambda i: math.hypot(N[self.marks[i]][0] - tx, N[self.marks[i]][2] - tz) + 3 * abs(N[self.marks[i]][1] - ty))
+        hop, end, out, i, best = self.hops[k], self.marks[k], [], a, (INF, 0)
+        while i != end and len(out) < 900:
+            i = L[i][hop[i]][0]
+            out.append(i)
+            n = N[i]
+            d = math.hypot(n[0] - tx, n[2] - tz) + 3 * abs(n[1] - ty)
+            if d < best[0]:
+                best = (d, len(out))
+        for cut in (best[1], len(out)):
+            head = out[:cut]
+            tail = self.path(head[-1] if head else a, b, 1600)
+            if tail is not None:
+                return [N[i] for i in head] + tail
+        return None
+
     def _walk(self, a, b):
         if abs(a[1] - b[1]) > 1.1:
             return False
@@ -246,9 +302,10 @@ class World:
         return abs(y - b[1]) < .05
 
     def nearest(self, x, y, z, main=True):
-        ix, iz = math.floor(x), math.floor(z)
+        c = self.cn
+        ix, iz = math.floor(x / c), math.floor(z / c)
         best, bd = None, INF
-        for r in range(0, 9):
+        for r in range(0, 9 if c == 1 else 4):
             for dx in range(-r, r + 1):
                 for dz in range(-r, r + 1):
                     if max(abs(dx), abs(dz)) != r:
@@ -260,7 +317,7 @@ class World:
                         d = math.hypot(n[0] - x, n[2] - z) + 3 * abs(n[1] - y)
                         if d < bd:
                             best, bd = i, d
-            if best is not None and bd < r + 1:
+            if best is not None and bd < (r + 1 if c == 1 else r * c + 1.5):
                 break
         return best
 

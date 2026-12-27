@@ -275,6 +275,17 @@ class Island(Map):
             self.box(x + ux * c, z + uz * c, run if ux else width, run if uz else width, y0 + rise * (i + 1) - low, low, m=m, t=t)
         return n * run
 
+    def stoop(self, x, z, way, y, w=1.9):
+        """Marches entre une porte surélevée et le terrain en pente."""
+        ux, uz = {"n": (0, -1), "s": (0, 1), "e": (1, 0), "w": (-1, 0)}[way]
+        for i in range(14):
+            c, top = .15 + .46 * (i + .5), y - .4 * (i + 1)
+            gx, gz = x + ux * c, z + uz * c
+            g = min(self.y(gx, gz), self.y(gx + uz, gz + ux), self.y(gx - uz, gz - ux))
+            if top <= g + .03:
+                break
+            self.box(gx, gz, .46 if ux else w, .46 if uz else w, top - g + .5, g - .5, m="concrete", t="#b9b2a4")
+
     # ---- petites maisons -------------------------------------------------
     def house(self, x0, z0, x1, z1, floors=1, m="plaster", t="#efe3cf", door="s", roof="#8a4b38", trim="#6b4a2f", h=3.2, flat=False, chest=1):
         y = max(self.y(x, z) for x in (x0, x1, (x0 + x1) / 2) for z in (z0, z1, (z0 + z1) / 2)) + .06
@@ -296,11 +307,15 @@ class Island(Map):
                     l += [(q, 1.2, 1, 2.2, "win") for q in ((a + b - (b - a) * .42) / 2 + .01, (a + b + (b - a) * .42) / 2)]
                 ops[s] = l
             self.building(x0, z0, x1, z1, h, y=fy, m=m, t=t, trim=trim, th=.26, **ops)
+            for s, l in ops.items() if not f else ():
+                for q in l:
+                    if q[2] == 0:
+                        self.stoop(*((q[0], z0 if s == "n" else z1) if s in "ns" else (x0 if s == "w" else x1, q[0])), s, y, q[1] + .5)
             if f:
                 sx = x0 + .3
-                self.plate(x0 + .26, z0 + .26, x1 - .26, z1 - .26, fy, [(sx, z0 + .9, sx + 1.15, z0 + 4.6)], .2, "wood", "#b9966a")
+                self.plate(x0 + .26, z0 + .26, x1 - .26, z1 - .26, fy, [(sx, z0 + .9, sx + 1.6, z0 + 4.6)], .2, "wood", "#b9966a")
         for f in range(floors - 1):
-            self.flight(x0 + .3 + .575, z0 + 4.9, "n", 1.1, y + f * h, y + (f + 1) * h, "wood", "#a8834f")
+            self.flight(x0 + .3 + .75, z0 + 4.9, "n", 1.5, y + f * h, y + (f + 1) * h, "wood", "#a8834f")
         top = y + floors * h
         if flat:
             self.rect(x0, z0, x1, z1, .25, top, m=m, t=t)
@@ -498,10 +513,10 @@ def parking(g):
     g.free(x0, z0, x1, z1)
     for f in range(1, 4):
         y = f * 3.1
-        a = (x0 + 1, z1 - 2.4, x0 + 5.6, z1 - .8) if f % 2 else (x1 - 5.6, z0 + .8, x1 - 1, z0 + 2.4)
+        a = (x0 + 2.4, z1 - 2.4, x0 + 6.6, z1 - .8) if f % 2 else (x1 - 6.6, z0 + .8, x1 - 2.4, z0 + 2.4)
         g.plate(x0, z0, x1, z1, y, [a], .3, "concrete", "#a9a9a4")
         g.rim(x0, z0, x1, z1, y, "#8f9498")
-        g.flight(x0 + 1 if f % 2 else x1 - 1, z1 - 1.6 if f % 2 else z0 + 1.6, "e" if f % 2 else "w", 1.5, y - 3.1, y, "concrete", "#9aa0a3")
+        g.flight(x0 + 2.4 if f % 2 else x1 - 2.4, z1 - 1.6 if f % 2 else z0 + 1.6, "e" if f % 2 else "w", 1.5, y - 3.1, y, "concrete", "#9aa0a3")
     for i in range(4):
         for j in range(4):
             g.box(x0 + 1 + i * 6.33, z0 + 3.6 + j * 5, .5, .5, 9, m="concrete", t="#9aa0a3")
@@ -573,13 +588,16 @@ def port(g):
             for s in (-1, 1):
                 g.box(x, z + s * 1.2, .22, .22, 5, -4.4, m="wood", t="#5d4a36", c=0)
         g.spot(x0 + 1.6, z, .22, 0)
-    g.flight(12.2, -3, "w", 2.2, .2, 2.5, "wood", "#8d7355", .5)
+    g.rect(11.8, -1.7, 14, 4.6, .2, 0, m="wood", t="#8d7355"); g.rect(-1.4, 4.4, 14, 6.8, .2, 0, m="wood", t="#8d7355")      # ponton le long du bateau
+    for x in range(0, 14, 4):
+        g.box(x, 6.7, .22, .22, 5, -4.4, m="wood", t="#5d4a36", c=0)
+    g.flight(2, 5.2, "n", 2.0, .2, 3.4, "wood", "#8d7355"); g.rect(1, .3, 3, 1.55, .2, 3.2, m="wood", t="#8d7355"); g.rect(1.1, -.45, 2.9, .3, .45, 2.5, m="wood", t="#8d7355")
     # entrepôt
     x0, z0, x1, z1 = 48, 9, 65, 24
     g.building(x0, z0, x1, z1, 5.6, y=y, m="corrugated", t="#4f7a94", w=((16.5, 4.2, 0, 4),), e=((13, 1.3, 0, 2.2, "door"),), n=((56, 3.4, 0, 3.4),), s=((52, 2, 2.6, 3.8, "win"), (60, 2, 2.6, 3.8, "win")), trim="#3a4a55")
     g.rect(x0 - .2, z0 - .2, x1 + .2, z1 + .2, .25, y + 5.6, m="corrugated", t="#4f7a94")
-    g.plate(x0 + .3, 19.5, x1 - .3, z1 - .3, y + 3, [(x0 + 5, 19.5, x0 + 6.6, 23)], .22, "metal", "#8a9296")
-    g.flight(x0 + 5.8, 23.2, "n", 1.5, y, y + 3, "metal", "#8a9296")
+    g.plate(x0 + .3, 17.4, x1 - .3, z1 - .3, y + 3, [(x0 + 5, 18.7, x0 + 6.6, 22.4)], .22, "metal", "#8a9296")
+    g.flight(x0 + 5.8, 22.4, "n", 1.5, y, y + 3, "metal", "#8a9296")
     for x, z in ((62, 12.4), (62, 16)):
         g.prop("shelf", x, z, y, Q); g.hit(x, z, 1, 3.6, 2.5, y, 0, "metal")
     g.crate(51, 11, 1.2, y); g.crate(52.3, 11.2, 1, y); g.crate(56, 21, 1.1, y + 3); g.light(56, y + 4.8, 15, "#fff0d0", 16, 16)
@@ -615,7 +633,7 @@ def ship(g):
     # gaillard d'arrière : cabine dessous, barre dessus
     qd = deck + 2.7
     g.plate(x - 11, z - 3.5, x - 5.6, z + 3.5, qd, (), .25, "wood", "#9a7650")
-    g.wall(x - 5.6, z - 3.5, x - 5.6, z + 3.5, 2.45, deck, .2, "wood", "#8b6844", ((3.5, 1.2, 0, 2.1, "door"), (1.4, .9, 1, 1.8, "win"), (5.6, .9, 1, 1.8, "win")))
+    g.wall(x - 5.6, z - 3.5, x - 5.6, z + 3.5, 2.45, deck, .2, "wood", "#8b6844", ((3.5, 1.6, 0, 2.1, "door"), (1.4, .9, 1, 1.8, "win"), (5.6, .9, 1, 1.8, "win")))
     for s in (-1, 1):
         g.rect(x - 11, z + s * 3.6 - .15, x - 5.6, z + s * 3.6 + .15, 3.5, deck, m="wood", t="#8b6844")
     g.flight(x - 1.4, z - 2.6, "w", 1.5, deck, qd, "wood", "#86643f")
@@ -651,7 +669,7 @@ def pyramid(g):
         else:
             g.rect(cx - r, cz - r, cx + r, cz + r, b, a, m="concrete", t=t)
     for s, w in ((1, "n"), (0, "e")):
-        for i in range(n - 1):
+        for i in range(n):
             r = 17 - i * 2.05
             for q in range(5):
                 c = r + 1.6 - q * .41
@@ -788,8 +806,8 @@ def village(g):
         g.house(x0, z0, x1, z1, f, "plaster", t, d, rf)
     y = g.y(-96, 12)
     g.building(-99, 9, -93, 15, 10, y=y, m="brick", t="#d8cfc2", n=((-96, 1.4, 0, 2.3, "door"),), s=((-96, 1.2, 6.6, 8.6, "win"),), e=((12, 1.2, 6.6, 8.6, "win"),), w=((12, 1.2, 6.6, 8.6, "win"),)); g.free(-99.5, 8.5, -92.5, 15.5)
-    g.plate(-98.7, 9.3, -93.3, 14.7, y + 5.6, [(-98.6, 9.4, -97.2, 13.6)], .2, "wood", "#8d7355"); g.flight(-97.9, 14.5, "n", 1.3, y, y + 3.0, "wood", "#8d7355"); g.rect(-98.7, 9.3, -97.2, 10.4, .2, y + 2.8, m="wood", t="#8d7355"); g.flight(-97.1, 9.95, "e", 1.1, y + 3, y + 5.6, "wood", "#8d7355")
-    g.prop("roof", -96, 12, y + 10, 0, 1, "#5b4636", L=6.8, W=6.8, h=4.6, g="#d8cfc2", gm="brick", hip=1); g.hit(-96, 12, 6.4, 6.4, 1.2, y + 10); g.hit(-96, 12, 3.8, 3.8, 1.6, y + 11.2); g.spot(-94.4, 10.6, y + 5.6, 1, W); g.spot(-95, 13, y, 0)
+    g.plate(-98.7, 9.3, -93.3, 14.7, y + 5.6, [(-97.5, 9.35, -94.4, 10.6)], .2, "wood", "#8d7355"); g.flight(-97.9, 14.5, "n", 1.3, y, y + 3.0, "wood", "#8d7355"); g.rect(-98.7, 9.3, -97.5, 10.86, .2, y + 2.8, m="wood", t="#8d7355"); g.flight(-97.5, 9.95, "e", 1.1, y + 3, y + 5.6, "wood", "#8d7355")
+    g.prop("roof", -96, 12, y + 10, 0, 1, "#5b4636", L=6.8, W=6.8, h=4.6, g="#d8cfc2", gm="brick", hip=1); g.hit(-96, 12, 6.4, 6.4, 1.2, y + 10); g.hit(-96, 12, 3.8, 3.8, 1.6, y + 11.2); g.spot(-94.2, 13, y + 5.6, 1, W); g.spot(-95, 13, y, 0)
 
 
 def station(g):
@@ -914,6 +932,29 @@ def make():
     return d
 
 
+def settle(d):
+    """Pose chaque butin sur un vrai sol libre ; retire ceux qui tombent dans l'eau."""
+    from world import World
+    w, out, moved = World(d, nav=False), [], 0
+    for x, y, z, k, r in d["loot"]:
+        h = w.relief.h(x, z)
+        if h > y - .02:
+            y = h
+        if y < -.7:
+            continue
+        for i in range(60):                                      # petite spirale autour de l'endroit prévu
+            a, c = i * 2.4, .16 * math.sqrt(i) * 1.6
+            px, pz = x + math.cos(a) * c, z + math.sin(a) * c
+            g = w.ground(px, pz, y + .3)
+            if abs(g - y) < .35 and not w.blocked(px, pz, g, .34):
+                moved += i > 0
+                out.append([round(px, 2), round(g, 2), round(pz, 2), k, r])
+                break
+    print(f"butin : {len(out)} posés, {moved} déplacés, {len(d['loot']) - len(out)} retirés")
+    d["loot"] = out
+    return d
+
+
 def data():
     with open(FILE, encoding="utf-8") as f:
         return json.load(f)
@@ -922,7 +963,7 @@ def data():
 if __name__ == "__main__":
     import time
     t = time.time()
-    d = make()
+    d = settle(make())
     with open(FILE, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
     print(f"{len(d['boxes'])} boites, {len(d['props'])} objets, {len(d['loot'])} butins, {len(d['lights'])} lampes, {os.path.getsize(FILE) // 1024} ko, {time.time() - t:.1f} s")

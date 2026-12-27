@@ -111,7 +111,7 @@ export class Game {
     }
     A.net.send({ t: 'f', w: id, o: [+ro.x.toFixed(3), +ro.y.toFixed(3), +ro.z.toFixed(3)], e: ends, h: hits });
     const k = (ads ? 1 : .8) * (b.crouch ? .78 : 1), grow = w.auto ? Math.min(1.25, .7 + this.burst * .07) : 1; b.kick(rad(w.kick) * k * grow, rad(w.side) * k * (Math.sin(this.burst * .9 + 1) * .9 + (Math.random() - .5)));
-    this.spread = Math.min(w.hip * .9, this.spread + w.hip * .16); vm.fire(w); this.shake = Math.max(this.shake, w.kick * .06); A.audio.shot(id, null, this.lo.sup && id !== 'm870'); if (!this.lo.sup) this.fx.light(mz.clone().addScaledVector(b.dir, .4), 9, 10); const bolt = w.bolt || w.shell; if (bolt) A.audio.mech(id, 2, w.bolt ? .3 : .2);
+    this.spread = Math.min(w.hip * .9, this.spread + w.hip * .16); vm.fire(w); this.shake = Math.max(this.shake, w.kick * .06); A.audio.shot(id, null, this.lo.sup && id !== 'm870'); if (!this.lo.sup) this.fx.light(mz.clone().addScaledVector(b.dir, .4), 9, 10); const bolt = w.bolt || w.pump; if (bolt) A.audio.mech(id, 2, w.bolt ? .3 : .2);
     this.later(bolt ? .3 : 0, () => { if (!vm.eject || this.scoped) return; const p = vm.eject.clone().add(b.cam).addScaledVector(b.dir, .22).addScaledVector(X, vm.ads * .09); this.fx.shell(p, new V3().copy(X).multiplyScalar(rnd(1.4, 2.6)).addScaledVector(Y, rnd(1, 2.2)).addScaledVector(b.dir, rnd(-.6, .2))); }); A.ui.weapon(this);
     if (a[0] === 0 && a[1] > 0) this.later(.28, () => this.alive && this.startReload());
   }

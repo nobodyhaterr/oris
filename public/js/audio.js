@@ -17,9 +17,10 @@ const SHOTS = {
 };
 
 // Manipulations de chaque arme : [retrait du chargeur, insertion, culasse, vitesse de lecture]
+const ALIAS = { therm: 'svd' };                       // armes qui partagent un enregistrement
 const MECH = {
   m4: ['m4_out', 'm4_in', 'm4_bolt', 1], ak47: ['ak_out', 'ak_in', 'ak_bolt', 1], mp5: ['smg_out', 'smg_in', 'smg_bolt', 1.06], m249: ['m4_out', 'ak_in', 'ak_bolt', .84], m24: ['sn_out', 'sn_in', 'sn_bolt', 1], m870: ['', 'sg_shell', 'sg_pump', 1],
-  glock: ['glk_out', 'glk_in', 'glk_bolt', 1], deagle: ['pis_out', 'pis_in', 'pis_bolt', .88], m1911: ['pis_out', 'pis_in', 'pis_bolt', 1], scar: ['m4_out', 'm4_in', 'ak_bolt', .93], svd: ['ak_out', 'ak_in', 'ak_bolt', .92], benelli: ['', 'sg_shell2', 'sg_pump', 1.05],
+  glock: ['glk_out', 'glk_in', 'glk_bolt', 1], deagle: ['pis_out', 'pis_in', 'pis_bolt', .88], m1911: ['pis_out', 'pis_in', 'pis_bolt', 1], scar: ['m4_out', 'm4_in', 'ak_bolt', .93], svd: ['ak_out', 'ak_in', 'ak_bolt', .92], benelli: ['', 'sg_shell2', 'sg_pump', 1.05], therm: ['sn_out', 'sn_in', 'sn_bolt', .9],
 };
 const PISTOLS = ['glock', 'deagle', 'm1911'], GROUND = { corrugated: 'metal', panel: 'metal', cloth: 'sand', rock: 'concrete' };
 
@@ -85,6 +86,9 @@ export class Audio {
   }
 
   shot(id, pos, sup, solid) {
+    if (id === 'bow') { const o = { pos, solid, ref: 3 }; this.tick({ f: 240, f1: 120, d: .12, g: pos ? 1.1 : .5, q: 3, ...o }); this.tone(150, .16, pos ? .5 : .2, { f1: 84, type: 'triangle', pos }); return void this.tick({ f: 2600, f1: 900, d: .22, g: pos ? .5 : .2, q: .8, ...o }); }
+    if (id === 'gl') { const o = { pos, solid, ref: 6 }; this.tick({ f: 420, f1: 90, d: .22, g: pos ? 3 : 1.4, type: 'lowpass', ...o }); this.tone(130, .2, pos ? 1 : .5, { f1: 46, pos }); return void this.tick({ f: 1500, f1: 500, d: .07, g: pos ? 1.2 : .5, q: 1, ...o }); }
+    id = ALIAS[id] || id;
     if (this.bank && this.ctx && id !== 'frag') {
       const d = pos ? Math.hypot(pos.x - this.ear.x, pos.z - this.ear.z) : 0, at = d / 343, far = pos ? Math.min(1, Math.max(0, (d - 24) / 46)) : 0, loud = id === 'm24' || id === 'm870' || id === 'svd' || id === 'benelli' || id === 'deagle';
       if (sup) return void this.play('near', PISTOLS.includes(id) ? 's_pistol' : 's_rifle', { pos, at, solid, g: pos ? .75 : .62, ref: 3, wet: .3, rate: id === 'mp5' ? 1.08 : 1 });
