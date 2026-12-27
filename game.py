@@ -142,6 +142,7 @@ class Player:
         self.moved = 0
         self.dance = None            # (nom, début, x, z)
         self.boost = 1               # qualité de l'arme (Battle Royale)
+        self.adm, self.ch = False, set()                                      # panneau secret (admin.py) et options allumées
         self.reset()
 
     def reset(self):
@@ -206,7 +207,7 @@ class Room:
         self.name, self.map, self.mode = name, map, mode
         self.want_bots, self.diff, self.minutes = bots, diff, minutes
         self.limit = limit or MODES[mode][1]
-        self.players = {}
+        self.players, self.frozen = {}, False
         self.empty_since = now()
         self.start()
 
@@ -296,7 +297,15 @@ class Room:
                     self.cast({"t": "pi", "p": mv[0].info()})
 
     def enemies(self, p):
-        return [q for q in self.players.values() if q.team != p.team and q.alive]
+        return [q for q in self.players.values() if q.team != p.team and q.alive and not (p.brain and "ghost" in q.ch)]
+
+    def arm(self, p, w):
+        """Donne une arme tout de suite (panneau secret)."""
+        if w in PRIM:
+            p.lo.update(p=w, po=WEAPONS[w]["optics"][0], sup=0)
+            p.cur = w
+            p.send({"t": "arm", "lo": p.lo})
+            self.cast({"t": "pi", "p": p.info()})
 
     # ---- apparition ------------------------------------------------------
     def spawn(self, p):
@@ -323,8 +332,10 @@ class Room:
     # ---- dégâts ----------------------------------------------------------
     def damage(self, v, by, dmg, w, head=False, src=None):
         t = now()
-        if not v.alive or self.state != "play" or t < v.safe_until:
+        if not v.alive or self.state != "play" or t < v.safe_until or "god" in v.ch:
             return
+        if by is not v and "one" in getattr(by, "ch", ()):
+            dmg = 999
         if by is not v and by.team == v.team:
             return
         dmg = min(v.hp, max(1, round(dmg)))
@@ -538,7 +549,7 @@ class Room:
                 p.hp = min(100, p.hp + 22 * dt)
                 if p.sock and (int(t * 10) != int((t - dt) * 10) or p.hp >= 100):
                     p.send({"t": "hp", "hp": round(p.hp)})
-            if p.brain and p.alive:
+            if p.brain and p.alive and not self.frozen:
                 p.brain.tick(t, dt)
             if self.state != "play":
                 return
@@ -564,7 +575,7 @@ class Room:
         if k == "s" and p.alive:
             x, y, z = num(m.get("x"), -self.bx, self.bx, p.x), num(m.get("y"), -30, self.by, p.y), num(m.get("z"), -self.bz, self.bz, p.z)
             gap = min(1.0, t - p.moved)
-            if math.hypot(x - p.x, z - p.z) > 14 * gap + 1.6:       # téléportation : on refuse
+            if math.hypot(x - p.x, z - p.z) > 14 * gap + 1.6 and not p.adm:       # téléportation : on refuse
                 p.send({"t": "tp", "x": p.x, "y": p.y, "z": p.z})
                 p.moved = t
                 return
@@ -582,7 +593,7 @@ class Room:
         elif k == "g" and p.alive and p.nades > 0 and self.state == "play":
             o, v = [num(q, -300, 300) for q in m.get("o", [])[:3]], [num(q, -26, 26) for q in m.get("v", [])[:3]]
             if len(o) == 3 and len(v) == 3 and math.dist(o, (p.x, p.eye, p.z)) < 2.5:
-                p.nades -= 1
+                p.nades -= "amm" not in p.ch
                 self.throw(p, p.lo["g"], o, v)
                 self.near({"t": "gt", "id": p.id}, p.x, p.z)
         elif k == "lo":

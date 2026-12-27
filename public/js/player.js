@@ -58,6 +58,10 @@ export class Body {
 
   move(dt, inp, ph, o) {
     const K = c => inp.down(c), A = c => !inp.pad && inp.k.has(c), f = (K('KeyW') || A('ArrowUp') ? 1 : 0) - (K('KeyS') || A('ArrowDown') ? 1 : 0), s = (K('KeyD') || A('ArrowRight') ? 1 : 0) - (K('KeyA') || A('ArrowLeft') ? 1 : 0), p = this.p, v = this.v;
+    if (o.fly) {                                                    // panneau secret : vol libre, à travers les murs
+      const up = (K('Space') ? 1 : 0) - (K('KeyC') || K('ControlLeft') ? 1 : 0), q = (K('ShiftLeft') ? 22 : 9) * Math.max(1, o.mult), e = 1 - Math.exp(-dt * 9), cp = Math.cos(this.pitch); this.fv ||= new THREE.Vector3(); this.fv.x += ((-Math.sin(this.yaw) * cp * f + Math.cos(this.yaw) * s) * q - this.fv.x) * e; this.fv.z += ((-Math.cos(this.yaw) * cp * f - Math.sin(this.yaw) * s) * q - this.fv.z) * e; this.fv.y += ((Math.sin(this.pitch) * f + up) * q - this.fv.y) * e;
+      p.x += this.fv.x * dt; p.z += this.fv.z * dt; p.y = clamp(p.y + this.fv.y * dt, -4, 120); v.x = v.y = v.z = 0; this.ground = this.crouch = this.sprint = false; this.slide = this.slideAsk = 0; this.landed = 0; this.jumped = false; this.mantle = null; this.airT = 0; this.speed = this.fv.length(); return this.eyes(dt, ph, 0);
+    }
     if (o.hold) return o.hold(this, dt, ph); if (o.hook) return this.pull(dt, inp, ph, o);
     this.landed = 0; this.jumped = false; if (!o.mult) { this.slide = this.slideAsk = 0; } this.slideK += ((this.slide > 0 ? 1 : 0) - this.slideK) * Math.min(1, dt * 9);
     if (this.mantle) {                                              // franchissement d'un obstacle

@@ -13,7 +13,7 @@ import { probe as light } from './light.js';
 import { open as poster } from './charge.js';
 import { buildGun, gunMaterials } from './guns.js';
 import { UI } from './ui.js';
-import { Progress } from './pass.js';
+import { Progress } from './pass.js'; import { Admin } from './admin.js';
 import { Studio } from './studio.js';
 import { DANCES } from './dances.js';
 import { ITEMS } from './royale.js';
@@ -37,7 +37,7 @@ function load() { let s = {}; try { s = JSON.parse(localStorage.getItem('ldm')) 
 const R = app.R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 R.toneMapping = THREE.CustomToneMapping; R.shadowMap.type = THREE.PCFSoftShadowMap; R.autoClear = false; R.info.autoReset = false;
 app.gpu = gpuName(R); shadowCache(R, () => app.world); R.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id);   // du plus proche au plus loin : moins de pixels calculés pour rien
-app.vm = new ViewModel(); app.input = new Input(canvas); app.audio = new Audio(); app.audio.vol = app.S.vol; app.audio.mix = app.S.mix; app.pr = new Progress(app); app.game = new Game(app); app.ui = new UI(app);
+app.vm = new ViewModel(); app.input = new Input(canvas); app.audio = new Audio(); app.audio.vol = app.S.vol; app.audio.mix = app.S.mix; app.pr = new Progress(app); app.adm = new Admin(app); app.game = new Game(app); app.ui = new UI(app);
 const post = app.post = new Post(R); let scale = 1;
 // « auto » : niveau choisi d'après la carte graphique, puis abaissé si le jeu rame.
 app.level = () => app.S.quality === 'auto' ? app.S.autoLevel || (app.S.autoLevel = pickLevel(app.gpu)) : QUALITY[app.S.quality] ? app.S.quality : 'medium';
@@ -77,7 +77,7 @@ const waiting = [];
 async function message(m) {
   if (m.t === 'hello') { app.W = { ...m.weapons, ...ITEMS }; app.maps = m.maps; app.modes = m.modes; app.urls = m.urls; app.audio.songs = m.songs || {}; app.audio.song(app.state === 'menu'); app.ui.ready(); }
   else if (m.t === 'rooms') app.ui.rooms(m.rooms); else if (m.t === 'err') { app.ui.toast(m.s); if (app.state === 'menu') app.input.unlock(); } else if (m.t === 'pong') app.ping = Math.round(performance.now() - m.c);
-  else if (m.t === 'joined') enter(m.room, m.you); else if (m.t === 'round') enter(m.room, app.game.you);
+  else if (m.t === 'adm') app.adm.set(m.ch); else if (m.t === 'joined') enter(m.room, m.you); else if (m.t === 'round') enter(m.room, app.game.you);
   else if (app.state === 'loading') waiting.push(m); else if (app.state === 'game') app.game.on(m);
 }
 setInterval(() => net.send({ t: 'ping', c: performance.now() }), 2000);
@@ -89,7 +89,7 @@ async function enter(room, you) {
   app.game.leave(); app.state = 'loading'; const mp = app.maps.find(m => m.id === room.map); poster(mp.id); app.ui.loading('Chargement', 0); app.ui.show('load'); waiting.length = 0; menuOff(); if (app.world?.map.id === room.map && room.mode !== 'br') { app.world.dispose(); app.world = null; }       // map neuve : pas d'anciens impacts
   try { await setWorld(room.map, 'Préparation du terrain'); app.ui.loading('Équipement des joueurs', 1); for (const p of room.players) if (p.id !== you) { prepare(p.look, p.lo, p.sk); await new Promise(r => setTimeout(r)); if (turn !== entering) return; } } catch (e) { console.error(e); if (turn !== entering) return; app.ui.toast("La map n'a pas pu se charger."); return toMenu(); }
   if (turn !== entering) return;                                       // parti ou passé à une autre map entre-temps
-  app.game.enter(room, you, app.world); app.state = 'game'; app.audio.ambience(app.world.map.sky); app.input.on = true; app.input.clear(); app.ui.show('hud'); for (const m of waiting.splice(0)) app.game.on(m); app.input.lock(); app.ui.pause(!app.input.locked);
+  app.game.enter(room, you, app.world); app.game.fx.fin.warm(R, app.cam); app.state = 'game'; app.audio.ambience(app.world.map.sky); app.input.on = true; app.input.clear(); app.ui.show('hud'); for (const m of waiting.splice(0)) app.game.on(m); app.input.lock(); app.ui.pause(!app.input.locked);
 }
 function toMenu() { entering++; net.send({ t: 'leave' }); app.game.leave(); app.input.on = false; app.input.unlock(); app.audio.stopAmbience(); app.state = 'menu'; app.ui.show('menu'); }
 app.toMenu = toMenu; app.resume = () => { app.audio.start(); app.input.lock(); };

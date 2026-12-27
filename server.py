@@ -20,6 +20,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
+import admin
 from game import MAPS, MAP_TAG, MAX_PLAYERS, MODES, OPEN, PUBLIC, ROOT, TICK, WEAPONS, Player, Room, Socket, clean, now, num
 from royale import Royale
 
@@ -127,7 +128,11 @@ async def play(sock, port):
                 sock.send(rooms_msg())
             elif p.room:
                 try:
-                    p.room.message(p, m)
+                    if k == "adm":
+                        if p.adm:
+                            admin.command(p.room, p, m)
+                    elif k != "say" or not admin.asks(p, m.get("s")):
+                        p.room.message(p, m)
                 except (TypeError, ValueError, KeyError, IndexError, AttributeError):
                     pass            # message mal formé : ignoré
     except (asyncio.IncompleteReadError, ConnectionError, OSError):

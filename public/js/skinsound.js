@@ -41,3 +41,11 @@ const KILL = {
 export function shot(A, skin, pos, sup, solid) { const K = SKINS[skin]; if (!K || !A.ctx) return; const c = A.cat; A.cat = 'arm'; const d = pos ? Math.hypot(pos.x - A.ear.x, pos.z - A.ear.z) : 0; if (d < 55) SHOT[K.fam]?.(A, (pos ? 1.6 : 1) * (sup ? .55 : 1) * (1 + (SHOT[K.fam] && K.r > 1 ? .5 : 0)), pos ? { pos, solid, at: d / 343 } : {}); A.cat = c; }
 export function kill(A, skin, pos) { const K = SKINS[skin]; if (!K || !A.ctx) return; const c = A.cat; A.cat = 'hit'; KILL[K.fam]?.(A, pos ? 1.5 : .8, pos ? { pos, ref: 7 } : {}); A.cat = c; }
 export function draw(A, skin) { const K = SKINS[skin]; if (!K || !A.ctx || K.r < 2) return; const c = A.cat; A.cat = 'arm'; SHOT[K.fam](A, .55, { wet: .8 }); A.cat = c; }
+
+// Ouverture d'un caisson (durées du Studio) : il tremble, les verrous sautent, puis une montée d'autant plus riche que l'objet est rare.
+export function crate(A, rar) {
+  if (!A.ctx) return; fm(A, 46, 1.05, .16, { f1: 92, i: .8, m: .5, a: .5 }); N(A, 260, 1500, 1, .16, { q: .8 }); for (let i = 0; i < 9; i++) N(A, r(700, 1300), 500, .04, .22, { at: .12 + i * .09 + r(0, .03), q: 3 });
+  for (const at of [.94, 1]) { N(A, 2400, 700, .08, .7, { at, q: 1.6 }); fm(A, 210, .16, .14, { f1: 90, i: 2, m: 2.7, at }); }
+  N(A, 500, 5200, .8, .2 + rar * .07, { at: 1.04, q: .6 }); fm(A, 62, .9, .16 + rar * .03, { f1: 34, i: .3, at: 1.04 });
+  bells(A, [392, 494, 587, 784, 988, 1175].slice(0, 2 + rar), 1 + rar * .35, .05, { at: 1.12, step: .085 }); if (rar > 2) { bells(A, [1568, 1976, 2349, 3136], 2.4, .022, { at: 1.7, step: .13 }); fm(A, 98, 2.6, .10, { i: .5, m: 1, a: .3, at: 1.1 }); }
+}

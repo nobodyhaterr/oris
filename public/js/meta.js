@@ -1,4 +1,5 @@
 // Écrans de progression : pass de combat, boutique, skins de l'arsenal, ouverture des caissons, carte de joueur et bilan de fin de manche.
+import { crate as crateSound } from './skinsound.js';
 import { SKINS, FAMILIES } from './skins.js';
 import { RARITY, PASS, SHOP, STAR, TIERS, ITEM, BOX, BANNER_IDS, banner, title, insignia, rankName, level, STEP } from './pass.js';
 
@@ -57,7 +58,7 @@ export const Meta = {
   // ---- ouverture d'un caisson --------------------------------------------------
   crate() {
     const a = this.a, G = a.pr, st = a.studio, c = document.querySelector('#caisson'), kind = G.p.box[1] ? 1 : 0; if (!G.p.box[kind] || st.opening) return; const back = () => { c.hidden = true; st.full = false; document.querySelector('#menu').hidden = false; this.moi(); this.panel(a.menu.tab, document.querySelector('#panel')); }; document.querySelector('#menu').hidden = true; c.hidden = false; c.className = ''; st.full = true; st.crateView(kind);
-    const play = () => { const it = G.open(kind); if (!it) return back(); const rar = it.r, acts = el('div', 'actes'), txt = el('div', 'gain'); c.replaceChildren(txt); c.style.setProperty('--r', RARITY[rar][1]); a.audio.caisson?.(rar);
+    const play = () => { const it = G.open(kind); if (!it) return back(); const rar = it.r, acts = el('div', 'actes'), txt = el('div', 'gain'); c.replaceChildren(txt); c.style.setProperty('--r', RARITY[rar][1]); crateSound(a.audio, rar);
       st.open(rar, () => { if (it.skin) this.view(it.k, it.skin); else { st.turn.clear(); st.g = null; st.key = ''; if (it.k === 'b' || it.k === 't') { const C = { ...G.card() }; if (it.k === 't') C.ti = it.n; else C.ba = it.id.slice(2); txt.append(carte(a.S.name || 'Recrue', C, 'grande')); } } c.className = 'vu'; txt.append(el('em', '', RARITY[rar][0]), el('h1', '', it.n), el('p', '', it.k === 'w' ? `Coloris ${it.sub}, pour toutes tes armes` : it.k === 'k' ? `Coloris ${it.sub}` : it.sub)); const left = G.p.box[0] + G.p.box[1]; if (it.id) acts.append(btn('Équiper', e => { it.skin ? this.equipAll(it.k, it.skin) : this.wear(it); e.target.disabled = true; })); if (left) acts.append(btn(`Ouvrir le suivant (${left})`, () => this.crate(), 'go')); acts.append(btn(left ? 'Garder pour plus tard' : 'Fermer', back)); txt.append(acts); }); };
     c.replaceChildren(); const wait = el('div', 'gain'); wait.append(el('h1', '', BOX[kind][0]), btn('Ouvrir', play, 'go')); c.append(wait); if (this.auto !== false && c.dataset.n) play(); c.dataset.n = 1; c.onkeydown = e => { if (e.code === 'Escape' && !st.opening) back(); };
   },

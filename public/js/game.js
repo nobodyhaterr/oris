@@ -116,14 +116,14 @@ export class Game {
     const w = this.wd, id = this.cur, A = this.app, vm = A.vm, b = this.body, ads = vm.ads > .75, a = this.ammo[id];
     if (id === 'knife') return this.stab(); if (a[0] <= 0) { A.audio.dry(id); this.cd = .25; if (a[1] > 0) this.startReload(); return; }
     this.shotAt = performance.now() / 1000; if (w.proj) return this.br?.launch(w, id);
-    a[0]--; this.br?.sync(); this.cd += 60 / w.rpm; this.burst++; const skin = A.skinOf(id), ends = [], hits = [], mv = Math.min(1, b.speed / 5), base = ads ? w.ads + mv * .5 : w.hip * (b.crouch ? .72 : 1) * (1 + mv * .55 + (b.ground ? 0 : 1.1)) + this.spread, sp = rad(base) * (w.pellets > 1 && !ads ? 1 : .8);
+    if (!A.adm.amm) a[0]--; this.br?.sync(); this.cd += 60 / w.rpm; this.burst++; const skin = A.skinOf(id), ends = [], hits = [], mv = Math.min(1, b.speed / 5), base = ads ? w.ads + mv * .5 : w.hip * (b.crouch ? .72 : 1) * (1 + mv * .55 + (b.ground ? 0 : 1.1)) + this.spread, sp = rad(base) * (w.pellets > 1 && !ads ? 1 : .8);
     ro.copy(b.cam); const X = new V3(1, 0, 0).applyQuaternion(b.quat), Y = new V3(0, 1, 0).applyQuaternion(b.quat), mz = this.scoped ? b.cam.clone().addScaledVector(b.dir, 4).addScaledVector(Y, -.12) : this.muzzle();
     for (let i = 0; i < w.pellets; i++) {
       const q = Math.random() * 6.283, s = Math.tan(sp) * Math.sqrt(Math.random()); rd.copy(b.dir).addScaledVector(X, Math.cos(q) * s).addScaledVector(Y, Math.sin(q) * s).normalize(); const r = this.trace(ro, rd, 220), p = new V3().copy(ro).addScaledVector(rd, r.t); ends.push([+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)]);
       if (r.ent) { hits.push([r.ent.id, r.part, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)]); this.wound(r.ent, p, rd); } else if (r.any) { const m = r.m === 'ground' ? this.surface(p.x, p.z) : r.m; this.fx.impact(p, r.n, m, false, skin); if (i < 2) A.audio.impact(m, p); } if (i % 3 === 0 && this.burst % (w.auto ? 2 : 1) === 0 || w.pellets > 1) this.fx.tracer(mz, p, skin);
     }
     A.net.send({ t: 'f', w: id, o: [+ro.x.toFixed(3), +ro.y.toFixed(3), +ro.z.toFixed(3)], e: ends, h: hits });
-    const k = (ads ? 1 : .8) * (b.crouch ? .78 : 1), grow = w.auto ? Math.min(1.25, .7 + this.burst * .07) : 1; b.kick(rad(w.kick) * k * grow, rad(w.side) * k * (Math.sin(this.burst * .9 + 1) * .9 + (Math.random() - .5)));
+    const k = (ads ? 1 : .8) * (b.crouch ? .78 : 1), grow = w.auto ? Math.min(1.25, .7 + this.burst * .07) : 1; if (!A.adm.ch.has('calm')) b.kick(rad(w.kick) * k * grow, rad(w.side) * k * (Math.sin(this.burst * .9 + 1) * .9 + (Math.random() - .5)));
     this.spread = Math.min(w.hip * .9, this.spread + w.hip * .16); vm.fire(w); this.shake = Math.max(this.shake, w.kick * .06); A.audio.shot(id, null, this.lo.sup && id !== 'm870'); skinShot(A.audio, skin, null, this.lo.sup); if (!this.lo.sup) this.fx.light(mz.clone().addScaledVector(b.dir, .4), 9, 10); const bolt = w.bolt || w.pump; if (bolt) A.audio.mech(id, 2, w.bolt ? .3 : .2);
     this.later(bolt ? .3 : 0, () => { if (!vm.eject || this.scoped) return; const p = vm.eject.clone().add(b.cam).addScaledVector(b.dir, .22).addScaledVector(X, vm.ads * .09); this.fx.shell(p, new V3().copy(X).multiplyScalar(rnd(1.4, 2.6)).addScaledVector(Y, rnd(1, 2.2)).addScaledVector(b.dir, rnd(-.6, .2))); }); A.ui.weapon(this);
     if (a[0] === 0 && a[1] > 0) this.later(.28, () => this.alive && this.startReload());
@@ -145,11 +145,13 @@ export class Game {
       const w = this.wd, op = this.optic(), active = inp.on && inp.locked; this.br?.sites.carry(b); const help = this.br?.move(); this.br?.tick(dt, now); this.ready -= dt; this.cd = Math.max(this.cd - dt, -.02);
       this.ads = active && inp.aim && this.cur !== 'knife' && !w.item && this.reload <= 0 && !b.mantle && this.ready < .1; const z = OPTICS[op][1], big = op === 'acog' || op === 'scope' || op === 'thermal'; zoom = 1 + (z - 1) * Math.pow(A.vm.ads, 1.5); if (big && A.vm.ads < .82) zoom = 1 + A.vm.ads * .25;
       const fovR = Math.tan(rad(this.fov / 2)) / Math.tan(rad(want / 2)); if (active) b.look(inp, S.sens, zoom > 1.1 ? fovR * S.adsSens : 1, S.inv);
-      b.move(dt, inp, ph, { ads: this.ads, busy: this.reload > 0 && !w.shell || inp.fire && this.cd > 0, mult: w.move * (help?.slow ?? 1), lift: help?.lift ?? null, wet: help?.wet, hold: help?.hold, hook: help?.hook, jump: help?.jump, jet: help?.jet, onSlide: () => A.audio.slide(this.floor(b.p)), onMantle: () => A.audio.tick({ f: 500, f1: 900, d: .22, g: .22, q: .7 }) });
+      A.adm.frame(this, dt, active); if (A.adm.speed > 1 || A.adm.ch.has('fly')) b.souffle = 1;
+      b.move(dt, inp, ph, { fly: A.adm.ch.has('fly') && !help?.hold, ads: this.ads, busy: this.reload > 0 && !w.shell || inp.fire && this.cd > 0, mult: w.move * (help?.slow ?? 1) * A.adm.speed, lift: help?.lift ?? null, wet: help?.wet, hold: help?.hold, hook: help?.hook, jump: help?.jump, jet: help?.jet, onSlide: () => A.audio.slide(this.floor(b.p)), onMantle: () => A.audio.tick({ f: 500, f1: 900, d: .22, g: .22, q: .7 }) });
       if (b.landed > 3) { A.vm.land = Math.min(1.6, b.landed / 6); A.audio.step(this.floor(b.p), null, 1.3); this.shake = Math.max(this.shake, b.landed * .02); } if (b.jumped) A.audio.step(this.floor(b.p), null, .7);
       const st = Math.floor(b.dist / (b.sprint ? 2.15 : 1.65)); if (st !== this.stp) { this.stp = st; if (b.speed > 1) A.audio.step(this.floor(b.p), null, b.crouch ? .16 : b.sprint ? .85 : .5); }
       if (active) {
         if (this.br) this.br.keys(inp); else { if (inp.hit.has('Digit1')) this.equip(this.lo.p); if (inp.hit.has('Digit2')) this.equip(this.lo.s); if (inp.hit.has('Digit3')) this.equip('knife'); if (inp.wheel) { const l = [this.lo.p, this.lo.s, 'knife'], i = l.indexOf(this.cur); this.equip(l[(i + (inp.wheel > 0 ? 1 : 2)) % 3]); } if (inp.hit.has('KeyR')) this.startReload(); if (inp.hit.has('KeyG')) this.toss(); if (inp.hit.has('KeyV') || !inp.pad && inp.hit.has('KeyF')) this.quickKnife(); }
+        if (inp.hit.has('KeyY') && this.ready <= 0 && this.reload <= 0) A.vm.inspect();
         const obj = this.wd.item; if (obj && inp.tap && this.ready <= 0) this.br.use(); const fire = !obj && (this.wd.auto ? inp.fire : inp.tap); if (!inp.fire) this.burst = 0; if (fire && this.reload > 0 && this.wd.shell && this.ammo[this.cur][0] > 0) { this.reload = 0; A.vm.reload = null; }
         if (fire) this.queue = .12; this.queue -= dt; if ((this.wd.auto ? fire : this.queue > 0) && this.cd <= 0 && this.ready <= 0 && this.reload <= 0 && !b.mantle && (!b.sprint || A.vm.sp < .35)) { this.queue = 0; let n = 0; do this.shoot(); while (this.wd.auto && this.cd <= 0 && this.reload <= 0 && this.ammo[this.cur]?.[0] > 0 && ++n < 3); }
       }
@@ -207,6 +209,8 @@ export class Game {
       case 'pi': if (m.p.id === this.you) { const al = this.me.al; this.me = { ...m.p, al, lo: this.alive ? this.lo : m.p.lo }; } else { const e = this.ents.get(m.p.id); if (e) e.set({ ...m.p, lo: e.alive ? e.info.lo : m.p.lo }); } break;
       case 'em': this.ents.get(m.id)?.dance(m.d); break;
       case 'say': ui.chat(this.info(m.id), m.s); break;
+      case 'ann': ui.say(m.s, true); break;
+      case 'arm': { if (!this.alive) break; this.lo = this.me.lo = m.lo; const w = m.lo.p; this.ammo[w] = [A.W[w].mag, A.W[w].reserve]; this.cur = null; this.equip(w); break; }
       case 'tp': this.body.p.x = m.x; this.body.p.y = m.y; this.body.p.z = m.z; break;
       case 'end': this.alive0 = this.alive; this.stopDance(true); for (const e of this.ents.values()) e.dance(); this.state = 'end'; this.scores = m.sc; this.alive = false; this.br?.end(m); ui.end(this, m); break;
     }

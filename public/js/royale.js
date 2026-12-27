@@ -128,7 +128,7 @@ export class Royale {
   }
   // Arc et lance-grenades : le serveur fait voler le projectile.
   launch(w, id) {
-    const g = this.g, A = this.a, b = g.body, a = g.ammo[id]; a[0]--; g.cd += 60 / w.rpm; A.net.send({ t: 'f', w: id, o: b.cam.clone().addScaledVector(b.dir, .3).toArray().map(v => +v.toFixed(3)), d: b.dir.toArray().map(v => +v.toFixed(4)) }); b.kick(w.kick * .0175, w.side * .0175 * (Math.random() - .5)); A.vm.fire(w); A.audio.shot(id, null, 0); this.sync(); A.ui.weapon(g); if (a[1] > 0) g.later(.24, () => g.alive && g.startReload());
+    const g = this.g, A = this.a, b = g.body, a = g.ammo[id]; if (!A.adm.amm) a[0]--; g.cd += 60 / w.rpm; A.net.send({ t: 'f', w: id, o: b.cam.clone().addScaledVector(b.dir, .3).toArray().map(v => +v.toFixed(3)), d: b.dir.toArray().map(v => +v.toFixed(4)) }); b.kick(w.kick * .0175, w.side * .0175 * (Math.random() - .5)); A.vm.fire(w); A.audio.shot(id, null, 0); this.sync(); A.ui.weapon(g); if (a[1] > 0) g.later(.24, () => g.alive && g.startReload());
   }
   keys(inp) {
     const g = this.g; for (let i = 0; i < 5; i++) if (inp.hit.has('Digit' + (i + 1)) && this.slots[i]) this.select(i); if (inp.hit.has('Digit6')) this.select(-1);
@@ -231,7 +231,7 @@ export class Royale {
         if (tm.has(g.you)) { g.alive = true; g.hp = 100; this.air = 1; g.orbit = null; this.orbit = { yaw: this.path.yaw + .5, pitch: -.32 }; this.place = 0; A.ui.hp(100); } this.hud.inv(); A.audio.cap(true); this.hud.go(); return true;
       }
       case 'jp': { const b = g.body; b.spawn(m.x, m.y, m.z, this.orbit.yaw); b.pitch = clamp(this.orbit.pitch, -.9, -.2); this.air = 2; this.jumpAt = now; g.orbit = null; const y = this.path?.yaw || 0; this.v.set(-Math.sin(y) * 12, -4, -Math.cos(y) * 12); A.audio.tick({ f: 500, f1: 1500, d: .6, g: .5, q: .5 }); return true; }
-      case 'vd': { this.volt?.die(m.p); const me = m.id === g.you; A.ui.say(me ? 'Tu as vaincu VOLTAR' : `${g.info(m.id)?.n || 'Quelqu’un'} a vaincu VOLTAR`, true); if (me) A.audio.cap(true); return true; }
+      case 'vd': { this.volt?.die(m.p); const me = m.id === g.you; if (me) A.pr.gain('VOLTAR vaincu', 800); A.ui.say(me ? 'Tu as vaincu VOLTAR' : `${g.info(m.id)?.n || 'Quelqu’un'} a vaincu VOLTAR`, true); if (me) A.audio.cap(true); return true; }
       case 'pu': { const b = g.body; b.v.x += m.v[0]; b.v.z += m.v[2]; b.v.y = Math.max(b.v.y, m.v[1]); b.ground = false; return true; }
       case 'inv': this.setInv(m); return true;
       case 'no': this.hud.note(m.s); return true;

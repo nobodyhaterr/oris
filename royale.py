@@ -696,6 +696,8 @@ class Royale(Sites, Gear, Room):
     def damage(self, v, by, dmg, w, head=False, src=None):
         if self.phase == "wait" or v.air == 1:
             return
+        if by is not v and "one" in getattr(by, "ch", ()) and by.team != v.team:
+            dmg = 9999
         if v is self.boss:
             return self.wound(v, by, dmg, w, head)
         if isinstance(v, Car):
@@ -706,6 +708,14 @@ class Royale(Sites, Gear, Room):
         if by is not v and by.brain and v.brain and by.brain.lod < 2:      # entre bots, même rythme que les combats lointains
             dmg *= max(.2, min(1, self.pace(now())))
         super().damage(v, by, dmg, w, head, src)
+
+    def arm(self, p, w):
+        if w in WEAPONS and w != "knife" and p.air != 1 and not p.ride:
+            if all(p.inv) and p.sel < 0:
+                p.sel = 0
+            it = self.drop(w, WEAPONS[w]["mag"], 3, p.x, p.y, p.z)
+            p.am[WEAPONS[w]["ammo"]] = AMMO[WEAPONS[w]["ammo"]][1]
+            self.pick(p, it["i"])
 
     def foe(self, i):
         return self.boss if i == BOSS else self.cars.get(-100 - i) if isinstance(i, int) and i < -100 else super().foe(i)
@@ -821,7 +831,7 @@ class Royale(Sites, Gear, Room):
         s = p.brain.sight if p.brain else 400
         if p.brain and self.mist(p.x, p.z):                  # sous-bois brumeux : on n'y voit pas loin
             s = min(s, 30)
-        return [q for q in self.players.values() if q.alive and q.team != p.team and q.air != 1 and abs(q.x - p.x) < s and abs(q.z - p.z) < s]
+        return [q for q in self.players.values() if q.alive and q.team != p.team and q.air != 1 and abs(q.x - p.x) < s and abs(q.z - p.z) < s and not (p.brain and "ghost" in q.ch)]
 
     def near(self, o, x, z, skip=None, r=240):
         f = None
@@ -883,7 +893,9 @@ class Royale(Sites, Gear, Room):
             if not p.alive:
                 continue
             br = p.brain
-            if br:
+            if br and self.frozen:
+                p.moved = t
+            elif br:
                 every = 2 if p.air or br.lod == 0 else 4 if br.lod == 1 else 11
                 if (self.tn + p.id) % every:
                     continue
@@ -1029,7 +1041,7 @@ class Royale(Sites, Gear, Room):
         return w == "knife" or 0 <= p.sel < SLOTS and bool(p.inv[p.sel]) and p.inv[p.sel]["w"] == w
 
     def spend(self, p, w):
-        if w == "knife":
+        if w == "knife" or "amm" in p.ch:
             return True
         s = p.inv[p.sel]
         if s["n"] <= 0:
@@ -1141,7 +1153,7 @@ class Royale(Sites, Gear, Room):
         if p.jet:
             p.fuel = max(-1, p.fuel - gap * .3) if jet else min(1, p.fuel + (0 if int(num(m.get("fl"), 0, 511)) & AIR else gap * .3))
         up = 14 if self.lift(p.x, p.z, p.y) else 27 if t < p.swing else 10 if jet and p.fuel > -.4 else 7
-        if math.hypot(x - p.x, z - p.z) > (27 if p.air or t < p.swing else 34 if self.by_train(p.x, p.z, p.y) else 14) * gap + 1.8 or y - p.y > up * gap + 2.4 or t < p.snare and math.hypot(x - p.x, z - p.z) > .6:
+        if not p.adm and (math.hypot(x - p.x, z - p.z) > (27 if p.air or t < p.swing else 34 if self.by_train(p.x, p.z, p.y) else 14) * gap + 1.8 or y - p.y > up * gap + 2.4 or t < p.snare and math.hypot(x - p.x, z - p.z) > .6):
             p.send({"t": "tp", "x": round(p.x, 2), "y": round(p.y, 2), "z": round(p.z, 2)})
             p.moved = t
             return
