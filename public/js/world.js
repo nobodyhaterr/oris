@@ -142,7 +142,7 @@ export class World {
     // constructions destructibles : triangles de chacune repérés pour pouvoir les retirer plus tard
     const cut = (l, one) => { const at = new Map(), end = new Map(); (map.works || []).forEach((w, k) => { const r = w[l === map.boxes ? 'b' : 'p']; if (r[1] > r[0]) { at.set(r[0], k); end.set(r[1] - 1, k); } }); let mark; l.forEach((o, i) => { if (at.has(i)) mark = new Map([...this.buf].map(([n, b]) => [n, b.l.length / 3])); one(o); if (end.has(i)) for (const [n, b] of this.buf) { const a = mark.get(n) || 0, e = b.l.length / 3; if (e > a) (b.tags ||= []).push([a, e, end.get(i)]); } }); };
     const F = this.physics, inside = (x, y, z) => F.ray(x, y, z, 0, 1, 0, 70, true).any && F.ray(x, y, z, 1, 0, 0, 9, true).any && F.ray(x, y, z, -1, 0, 0, 9, true).any && F.ray(x, y, z, 0, 0, 1, 9, true).any && F.ray(x, y, z, 0, 0, -1, 9, true).any;    // enfermé dans une pièce : invisible de loin
-    cut(map.boxes, ([x, y, z, w, h, d, r, m, t, fl]) => { if (!(fl & 2)) return; const big = Math.max(w, h, d); this.addBox(x, y, z, w, h, d, r, this.matName(m), t, this.dens, big < .7 || big < 2.6 && inside(x, y + h + .05, z) ? 3 : 7); });
+    cut(map.boxes, ([x, y, z, w, h, d, r, m, t, fl]) => { if (!(fl & 2)) return; const big = Math.max(w, h, d); this.addBox(x, y, z, w, h, d, r, this.matName(m), t, this.dens, big < .7 || big < 2.6 && inside(x, y + h + .05, z) ? 3 : 7, fl === 2 ? .008 : [...m + t].reduce((s, c) => s * 31 + c.charCodeAt() | 0, 7) % 4 * .0007 + .0021); });
     horizon.boxes(this);
     const nm = new THREE.Matrix3(), W = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), l = new THREE.Vector3(), ln = new THREE.Vector3(), lm = new THREE.Matrix3();
     const kit = new PropKit((mat, geo, local, base, tint) => {
@@ -195,7 +195,8 @@ export class World {
     put(0, 0); put(1, 0); put(0, 1); put(1, 0); put(1, 1); put(0, 1);
   }
 
-  addBox(x, y, z, w, h, d, r, m, t, dens = this.dens, mask = 7) {
+  // grow : léger débord qui évite le clignotement de deux faces confondues (encadrements de porte contre murs, dalles de teintes différentes)
+  addBox(x, y, z, w, h, d, r, m, t, dens = this.dens, mask = 7, grow = 0) {
     const q = tone(m, t || '#ffffff'), c = [q.r, q.g, q.b], co = Math.cos(r), si = Math.sin(r);
     const R = (lx, ly, lz) => [x + lx * co + lz * si, y + ly, z - lx * si + lz * co], D = (lx, ly, lz) => [lx * co + lz * si, ly, -lx * si + lz * co];
     // chaque face : origine, premier axe, second axe, normale (sens anti-horaire), décalage de matière, dimensions
@@ -209,7 +210,7 @@ export class World {
       // sols intérieurs : béton lissé et parquet, plutôt que la matière des murs
       const f = n[1] > 0 && w * d > 5 ? { concrete: 'floor', wood: 'planks' }[m] || m : m, O = R(...o), A = D(...a), E = D(...e), N = D(...n);
       const B = this.bucket(f); if (mask < 7) { const T = B.l.length / 3, e = B.mask.at(-1); if (e && e[1] === T && e[2] === mask) e[1] = T + 2; else B.mask.push([T, T + 2, mask]); }
-      this.quad(B, O, A, E, N, c, 1 / scaleOf(f), u0, v0, this.chart(O, A, E, N, L, H, dens), 1, 0, 0, 1);
+      const ch = this.chart(O, A, E, N, L, H, dens), g = grow, p = grow ? O.map((v, i) => v + N[i] * g - A[i] / L * g - E[i] / H * g) : O; this.quad(B, p, grow ? A.map(v => v * (1 + 2 * g / L)) : A, grow ? E.map(v => v * (1 + 2 * g / H)) : E, N, c, 1 / scaleOf(f), u0, v0, ch, 1, 0, 0, 1);
     }
   }
 

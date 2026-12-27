@@ -1,7 +1,8 @@
 // Armes modelées en code. Mesures en mètres ; f = vers le canon, y = vers le haut, x = vers la droite.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lit } from './light.js';
+import { lit, FLAT } from './light.js';
+import { bake } from './relief.js';
 import { layer } from './textures.js';
 import { weldGeometry } from './quality.js';
 import { addParts, outline, roleOf, motes } from './skins.js';
@@ -13,33 +14,53 @@ export const RETICLES = ['Point', 'Cercle et point', 'Croix', 'Chevron', 'T inve
 export const RET_COLORS = ['#ff3b2e', '#4dff6a', '#41d7ff', '#ffd23f', '#ff5fd0'];
 
 // Arêtes biseautées : elles accrochent la lumière et s'usent en premier.
-const wear = g => { const n = g.attributes.normal, w = new Float32Array(n.count); for (let i = 0; i < n.count; i++) { const z = Math.abs(n.getZ(i)); w[i] = z > .12 && z < .97 ? 1 : 0; } g.setAttribute('wear', new THREE.BufferAttribute(w, 1)); return g; };
+const wear = g => { const n = g.attributes.normal, w = new Float32Array(n.count); for (let i = 0; i < n.count; i++) { const z = Math.abs(n.getZ(i)); w[i] = z > .3 && z < .95 ? 1 : 0; } g.setAttribute('wear', new THREE.BufferAttribute(w, 1)); return g; };
 function chamfer(x, y, z) {
   const b = Math.min(.0011, Math.min(x, y, z) * .22), s = new THREE.Shape([[-x / 2, -y / 2], [x / 2, -y / 2], [x / 2, y / 2], [-x / 2, y / 2]].map(p => new THREE.Vector2(...p))), g = new THREE.ExtrudeGeometry(s, { depth: z - b * 2, bevelSize: b, bevelOffset: -b, bevelThickness: b, bevelSegments: 1 }); g.translate(0, 0, -(z / 2 - b)); return wear(g);
 }
 
 class Gun {
   constructor(lod = 0) { this.parts = {}; this.part = 'body'; this.lod = lod; }        // lod 1 et 2 : versions simplifiées pour les autres joueurs
-  add(mat, g) { const p = this.parts[this.part] ||= {}; (p[mat] ||= []).push(g.index ? g.toNonIndexed() : g); return this; }
+  add(mat, g) { const p = this.parts[this.part] ||= {}, q = g.index ? g.toNonIndexed() : g; q.userData.open = g.userData.open; (p[mat] ||= []).push(q); return this; }
   // Profil latéral extrudé : liste de [f, y].
   prof(mat, pts, w, x = 0, bevel = .0022, holes = []) {
     if (this.sk && (mat === 'steel' || mat === 'bright')) mat = 'k1';                          // avec un skin, les grandes pièces de métal portent aussi le motif
     const s = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1])));
     if (this.lod) { const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false }); g.translate(0, 0, -w / 2); g.rotateY(Q); g.translate(x, 0, 0); return this.add(mat, g); }
     for (const h of holes) s.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1]))));
-    const b = Math.min(bevel, w * .3), g = new THREE.ExtrudeGeometry(s, { depth: w - b * 2, bevelSize: b, bevelOffset: -b, bevelThickness: b, bevelSegments: 2, curveSegments: 8 });
+    const b = Math.min(bevel, w * .3), g = new THREE.ExtrudeGeometry(s, { depth: w - b * 2, bevelSize: b, bevelOffset: -b, bevelThickness: b, bevelSegments: 3, curveSegments: 8 });
     wear(g); g.translate(0, 0, -(w / 2 - b)); g.rotateY(Q); g.translate(x, 0, 0);
     return this.add(mat, g);
   }
   box(mat, f, y, x, lf, ly, lx, rf = 0) { if (this.lod && Math.max(lf, ly) < (this.lod > 1 ? .07 : .022)) return this; const g = this.lod ? new THREE.BoxGeometry(lx, ly, lf) : chamfer(lx, ly, lf); g.rotateX(rf); g.translate(x, y, -f); return this.add(mat, g); }
-  cyl(mat, f0, f1, y, r, x = 0, r2 = r, n = 18, open = false) { if (this.lod) { if (this.lod > 1 && Math.abs(f1 - f0) < .05) return this; n = this.lod > 1 ? 5 : 8; } const g = new THREE.CylinderGeometry(r, r2, Math.abs(f1 - f0), n, 1, open); g.rotateX(Q); g.translate(x, y, -(f0 + f1) / 2); return this.add(mat, g); }
+  cyl(mat, f0, f1, y, r, x = 0, r2 = r, n = 18, open = false) { if (this.lod) { if (this.lod > 1 && Math.abs(f1 - f0) < .05) return this; n = this.lod > 1 ? 5 : 8; } const g = new THREE.CylinderGeometry(r, r2, Math.abs(f1 - f0), n, 1, open); g.userData.open = open; g.rotateX(Q); g.translate(x, y, -(f0 + f1) / 2); return this.add(mat, g); }
   pin(mat, f, y, r, w, x = 0) { if (this.lod) return this; const g = new THREE.CylinderGeometry(r, r, w, 10); g.rotateZ(Q); g.translate(x, y, -f); return this.add(mat, g); }
-  rail(f0, f1, y, w = .021) { this.box('steel', (f0 + f1) / 2, y - .003, 0, f1 - f0, .005, w * .8); const n = this.lod ? 0 : Math.round((f1 - f0) / .01); for (let i = 0; i < n; i++) this.box('steel', f0 + (i + .5) * (f1 - f0) / n, y + .0015, 0, .0055, .005, w); return this; }
+  // Rail à gros crans.
+  rail(f0, f1, y, w = .024) { this.box('main', (f0 + f1) / 2, y - .0035, 0, f1 - f0, .007, w * .74); const n = this.lod ? 0 : Math.max(2, Math.round((f1 - f0) / .0125)), d = (f1 - f0) / n; for (let i = 0; i < n; i++) this.prof('main', [[f0 + i * d + d * .14, y - .003], [f0 + i * d + d * .82, y - .003], [f0 + i * d + d * .76, y + .0048], [f0 + i * d + d * .2, y + .0048]], w, 0, .0011); return this; }
   ring(mat, f, y, R, r, x = 0, rot = 0, arc = P * 2) { if (this.lod > 1) return this; const g = this.lod ? new THREE.TorusGeometry(R, r, 4, 9, arc) : new THREE.TorusGeometry(R, r, 7, 22, arc); g.rotateZ(rot); g.translate(x, y, -f); return this.add(mat, g); }
-  guard(f0, f1, y, h) { this.box('poly', (f0 + f1) / 2, y - h, 0, f1 - f0, .004, .012); this.box('poly', f1, y - h / 2, 0, .004, h, .012); return this; }
-  trigger(f, y) { if (this.lod) return this; const g = new THREE.TorusGeometry(.017, .0028, 6, 10, 1.7); g.rotateY(Q); g.rotateX(-.4); g.translate(0, y - .012, -f - .008); return this.add('steel', g); }
+  // Pontet d'une seule pièce, détente courbe.
+  guard(f0, f1, y, h) { if (this.lod) return this.box('poly', (f0 + f1) / 2, y - h, 0, f1 - f0, .005, .012).box('poly', f1, y - h / 2, 0, .005, h, .012); const m = .006, r = .012; return this.prof('poly', soft([[f0 - .004, y + .004], [f1 + m, y + .004], [f1 + m, y - h + r], [f1 - r, y - h - m], [f0 - .004, y - h - m]], 2), .015, 0, .0022, [[[f0, y - .001], [f1, y - .001], [f1, y - h + r], [f1 - r, y - h + .0005], [f0, y - h + .0005]]]); }
+  trigger(f, y) { return this.lod ? this : this.prof('dark', soft([[f - .003, y + .002], [f + .006, y + .002], [f + .005, y - .01], [f + .013, y - .026], [f + .009, y - .028], [f - .0, y - .013]], 2), .0065, 0, .0016); }
+  // Poignée-pistolet : creux pour les doigts, talon, quadrillage sur les flancs.
+  grip(mat, f, y, k = 1, w = .034) { const o = [[-.024, .012], [.028, .008], [.02, -.014], [.021, -.028], [.012, -.04], [.013, -.055], [.003, -.068], [.002, -.092], [-.006, -.1], [-.046, -.094], [-.05, -.084], [-.036, -.05], [-.034, -.022], [-.041, -.006]].map(([a, b]) => [f + a * k, y + b * k]); this.prof(mat, soft(o, 2), w, 0, .009); if (!this.lod) this.prof(mat, [[-.022, -.02], [.004, -.02], [-.012, -.084], [-.036, -.08]].map(([a, b]) => [f + a * k, y + b * k]), w + .003, 0, .0016); return this; }
+  // Frein de bouche : bloc percé de fentes, bague et bouche creuse.
+  brake(f0, len, y, r = .0145, n = 3) { const f1 = f0 + len, d = len * .74 / n; if (this.lod) return this.cyl('steel', f0, f1, y, r); this.cyl('steel', f0 - .008, f0 + .004, y, r * 1.02, 0, r * 1.02, 20); this.prof('steel', [[f0, y - r], [f1 - .003, y - r], [f1, y - r * .7], [f1, y + r * .7], [f1 - .003, y + r], [f0, y + r]], r * 2, 0, r * .55, Array.from({ length: n }, (_, i) => { const a = f0 + len * .16 + i * d; return [[a, y - r * .5], [a + d * .5, y - r * .5], [a + d * .72, y + r * .5], [a + d * .22, y + r * .5]]; })); return this.cyl('dark', f0 + .004, f1 + .0004, y, r * .56, 0, r * .56, 16); }
+  // Garde-main massif ajouré : fentes traversantes sur les flancs, crans dessous.
+  hand(mat, f0, f1, y0, y1, w, n = 4, bevel = .012) { const m = (y0 + y1) / 2 + .003, h = (y1 - y0) * .15, L = f1 - f0, d = (L - .024) / n, c = .009; this.prof(mat, [[f0, y0], [f1 - c, y0], [f1, y0 + c], [f1, y1 - c], [f1 - c, y1], [f0, y1]], w, 0, bevel, Array.from({ length: n }, (_, i) => { const a = f0 + .012 + i * d + d * .14, b = a + d * .72, q = h * .8; return [[a + q, m - h], [b - q, m - h], [b, m - h + q], [b, m + h - q], [b - q, m + h], [a + q, m + h], [a, m + h - q], [a, m - h + q]]; })); if (!this.lod) { this.cyl('dark', f0 + .002, f1 - .002, m, h * 1.25, 0, h * 1.25, 12); const k = Math.round(L / .019); for (let i = 1; i < k; i++) this.prof(mat, [[f0 + i * L / k - .0055, y0 + .004], [f0 + i * L / k + .0055, y0 + .004], [f0 + i * L / k + .0035, y0 - .003], [f0 + i * L / k - .0035, y0 - .003]], w * .56, 0, .0012); } return this; }
+  // Chargeur nervuré : corps courbe, nervures en relief, talon plus large.
+  magz(mat, f, y, w, len, bend, x = .026, taper = 0) { this.prof(mat, curve(f, y, w, len, bend, 10, taper), x, 0, .0045); const q = t => f + bend * t * t; if (this.lod < 2) { for (const [a, b] of [[.1, .3], [.42, .58], [.7, .9]]) this.prof(mat, this.band(f + w * a, w * (b - a), y - len * .16, len * .72, bend * .74, bend * .04), x + .0056, 0, .0022); const e = q(1), t = 2 * bend / len; this.prof(mat, [[e - .005, y - len + .006], [e + w * (1 - taper) + bend * .1 + .005, y - len + .006 + bend * .25], [e + w * (1 - taper) + bend * .1 + .007 + t * .01, y - len - .008 + bend * .25], [e - .003 + t * .008, y - len - .01]], x + .006, 0, .003); } return this; }
+  band(f, w, y, len, bend, k0) { const a = [], b = []; for (let i = 0; i <= 8; i++) { const t = i / 8, k = k0 + bend * t * (.45 + .55 * t); a.push([f + k, y - len * t]); b.push([f + w + k, y - len * t + .002]); } return a.concat(b.reverse()); }
+  // Crosse squelette : tube, appui-joue, grand vide triangulaire, plaque striée.
+  skel(mat, f0, y1, L, k = 1, tube = 0) { const e = f0 - L; this.prof(mat, soft([[f0, y1], [e + .02, y1 + .003], [e + .004, y1 - .004], [e, y1 - .02], [e, y1 - .118 * k], [e + .008, y1 - .126 * k], [e + .026, y1 - .122 * k], [e + .04, y1 - .1 * k], [f0 - .03, y1 - .05], [f0, y1 - .046]], 1), .036, 0, .0062, [[[e + .034, y1 - .03], [f0 - .05, y1 - .03], [f0 - .058, y1 - .04], [e + .046, y1 - .082 * k], [e + .034, y1 - .078 * k]]]); if (tube) this.cyl('steel', e + .012, f0 + .02, y1 - .016, .0135, 0, .0135, 18); this.box(mat, (f0 + e) / 2 - .01, y1 + .003, 0, L * .5, .011, .03); this.prof('rubber', [[e - .012, y1 - .004], [e + .003, y1], [e + .003, y1 - .124 * k], [e - .008, y1 - .124 * k], [e - .013, y1 - .11 * k]], .039, 0, .005); if (!this.lod) for (let i = 0; i < 6; i++) this.box('dark', e - .0128, y1 - .018 - i * .0175 * k, 0, .003, .005, .032); return this; }
+  // Crosse en bois : ligne pleine et galbée, plaque de couche.
+  butt(mat, pts, e, y0, y1, w = .042) { this.prof(mat, soft(pts, 2), w, 0, .0125); return this.prof('rubber', [[e - .012, y0 + .003], [e + .003, y0], [e + .001, y1], [e - .012, y1 - .003]], w * .96, 0, .005); }
+  // Mires ouvertes : rien ne monte au-dessus de la ligne de visée, sauf deux montants fins et écartés.
+  rear(f, y0, y) { this.prof('steel', [[f - .014, y0], [f + .014, y0], [f + .009, y - .0085], [f - .009, y - .0085]], .03, 0, .002); for (const s of [-1, 1]) this.box('steel', f, y - .0055, s * .0125, .009, .011, .0042); if (!this.lod) for (const s of [-1, 1]) this.box('white', f - .0047, y - .0042, s * .0125, .0006, .003, .0026); return this; }
+  front(f, y0, y, w = .0026) { this.prof('steel', [[f - .015, y0], [f + .015, y0], [f + .007, y - .012], [f - .007, y - .012]], .017, 0, .002); this.box('steel', f, y - .0065, 0, .003, .013, w); if (!this.lod) this.box('red', f - .0018, y - .0021, 0, .0006, .0042, w); for (const s of [-1, 1]) this.prof('steel', [[f - .006, y - .014], [f + .006, y - .014], [f + .003, y - .002], [f - .003, y - .002]], .0024, s * .0118, .0008); return this; }
 }
 
+// Adoucit un contour fermé en coupant ses angles.
+const soft = (p, n = 1) => { for (let k = 0; k < n; k++) { const o = []; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], c = k ? .25 : .2; o.push([a[0] + (b[0] - a[0]) * c, a[1] + (b[1] - a[1]) * c], [b[0] + (a[0] - b[0]) * c, b[1] + (a[1] - b[1]) * c]); } p = o; } return p; };
 const curve = (f, y, w, len, bend, n = 9, taper = 0) => {           // chargeur courbe
   const a = [], b = []; for (let i = 0; i <= n; i++) { const t = i / n, k = bend * t * t; a.push([f + k, y - len * t]); b.push([f + w * (1 - taper * t) + k + bend * .1 * t, y - len * t + bend * .25 * t]); } return a.concat(b.reverse());
 };
@@ -47,135 +68,131 @@ const curve = (f, y, w, len, bend, n = 9, taper = 0) => {           // chargeur 
 const ITEM = { muzzle: [.05, 0], eject: [0, 0, 0], iron: .1, mount: [0, 0], lh: [0, 0], stock: .02, magAt: [0, 0], item: 1 };
 const MODELS = {
   m4(g) {
-    g.cyl('steel', .17, .56, .055, .0085).cyl('steel', .56, .605, .055, .0115); for (let i = 0; i < 4; i++) g.box('dark', .57 + i * .009, .055, 0, .003, .018, .026);
-    g.prof('main', [[-.03, .032], [.185, .032], [.185, .078], [.02, .08], [-.03, .076]], .034).prof('main', [[-.035, .034], [.17, .034], [.17, -.006], [.112, -.014], [.1, .004], [.035, .004], [-.02, .01], [-.035, .02]], .03);
-    g.prof('main', [[.108, .01], [.172, .01], [.174, -.03], [.106, -.034]], .032).rail(-.025, .185, .083);
-    const oct = [[.187, .028], [.41, .028], [.41, .082], [.187, .082]]; g.prof('main', oct, .046, 0, .012).rail(.195, .405, .087); for (const s of [-1, 1]) for (let i = 0; i < 6; i++) g.box('dark', .215 + i * .032, .056, s * .0232, .02, .012, .002);
-    for (let i = 0; i < 8; i++) g.box('dark', .205 + i * .026, .0265, 0, .013, .004, .021);
-    g.prof('steel', [[.425, .046], [.452, .046], [.448, .064], [.442, .105], [.434, .105], [.43, .064]], .014).cyl('steel', .438, .441, .11, .0015); g.box('steel', .438, .113, 0, .002, .016, .002); for (const s of [-1, 1]) g.box('steel', .438, .112, s * .009, .011, .022, .0025);
-    g.cyl('dark', -.215, -.03, .053, .0145).prof('main', [[-.085, .074], [-.235, .078], [-.262, .074], [-.264, -.046], [-.244, -.05], [-.232, -.028], [-.15, .022], [-.09, .026]], .036, 0, .006, [[[-.225, .02], [-.17, .032], [-.225, .045]]]).box('rubber', -.266, .014, 0, .01, .124, .034);
-    g.prof('main', [[-.012, .008], [.026, .006], [.012, -.05], [.002, -.092], [-.038, -.088], [-.03, -.045]], .029, 0, .007).guard(.03, .1, .006, .034).trigger(.056, .004);
-    g.box('dark', .1, .052, .0168, .05, .014, .002).pin('steel', .02, .05, .006, .006, .02).pin('steel', .0, .018, .004, .036).pin('steel', .15, .022, .004, .034).box('steel', .02, .02, -.017, .018, .005, .004, .5).box('steel', -.035, .073, 0, .012, .007, .04);
-    g.part = 'irons'; g.prof('steel', [[-.012, .086], [.018, .086], [.014, .1], [-.008, .1]], .024); g.ring('steel', .003, .113, .0065, .002); for (const s of [-1, 1]) g.box('steel', .003, .11, s * .0115, .016, .022, .003);
-    g.part = 'mag'; g.prof('mag', curve(.112, -.002, .056, .165, .022), .023, 0, .003); for (let i = 0; i < 3; i++) g.box('mag', .15 + i * .004, -.06 - i * .03, 0, .05, .004, .0255); g.box('mag', .163, -.168, 0, .066, .008, .028, .12);
-    g.part = 'bolt'; g.box('steel', .1, .052, .0158, .042, .011, .003);
-    return { muzzle: [.61, .055], eject: [.1, .056, .02], iron: .1135, mount: [.09, .087], lh: [.3, .03], stock: .26, magAt: [.14, -.08] };
+    g.cyl('steel', .4, .555, .055, .0105).brake(.55, .06, .055, .0155);
+    g.prof('main', [[-.04, .034], [.192, .034], [.192, .08], [.182, .087], [-.022, .087], [-.04, .076]], .043, 0, .006).prof('main', [[-.044, .038], [.182, .038], [.182, .0], [.108, -.004], [.098, .0], [.032, .0], [-.022, .006], [-.044, .02]], .038, 0, .005);
+    g.prof('main', [[.1, .024], [.184, .024], [.188, -.036], [.098, -.04]], .046, 0, .0055).prof('main', [[.108, .012], [.178, .012], [.18, -.026], [.108, -.03]], .049, 0, .0016).prof('main', [[-.028, .046], [.06, .046], [.072, .055], [.072, .074], [-.028, .074]], .0462, 0, .0018).rail(-.034, .19, .092);
+    g.hand('main', .192, .415, .02, .09, .056, 4).rail(.198, .41, .095); for (const s of [-1, 1]) g.box('main', .3, .028, s * .028, .16, .01, .006);
+    g.cyl('steel', -.03, .0, .056, .0195, 0, .0195, 20).skel('poly', -.036, .08, .225, 1, 1).grip('poly', -.006, .0).guard(.03, .1, .003, .034).trigger(.054, .004);
+    g.box('dark', .1, .058, .0218, .056, .017, .0022).box('steel', .1, .046, .0225, .062, .004, .004).pin('steel', .02, .024, .0062, .041).pin('steel', -.018, .026, .005, .041).pin('steel', .085, .02, .005, .041).box('steel', .02, .03, -.0205, .022, .007, .005, .5).box('steel', -.045, .079, 0, .016, .009, .046).cyl('steel', -.02, .004, .066, .008, .024, .006);
+    g.part = 'irons'; g.rear(.0, .092, .1205).front(.385, .095, .1205); g.part = 'mag'; g.magz('pale', .112, -.006, .058, .165, .03, .028);
+    g.part = 'bolt'; g.box('bright', .1, .058, .021, .05, .013, .0036);
+    return { muzzle: [.612, .055], eject: [.1, .058, .024], iron: .1205, mount: [.085, .097], lh: [.3, .02], stock: .272, magAt: [.14, -.08] };
   },
   ak47(g) {
-    g.cyl('steel', .2, .58, .05, .0085).cyl('steel', .58, .612, .05, .0125).cyl('steel', .2, .39, .078, .0095).prof('steel', [[.375, .038], [.4, .038], [.4, .09], [.385, .09]], .02);
-    g.prof('steel', [[-.05, .062], [.18, .062], [.185, .03], [.18, -.004], [.05, -.006], [-.045, .0], [-.05, .02]], .034); g.prof('steel', [[-.045, .06], [.175, .06], [.172, .084], [-.03, .088], [-.045, .076]], .033, 0, .009); for (let i = 0; i < 4; i++) g.box('steel', .0 + i * .036, .087, 0, .006, .004, .028);
-    g.prof('wood', [[.19, .024], [.36, .03], [.36, .06], [.19, .062]], .042, 0, .01).prof('wood', [[.195, .066], [.355, .066], [.355, .089], [.195, .09]], .032, 0, .009).box('steel', .188, .05, 0, .008, .06, .043).box('steel', .365, .05, 0, .008, .046, .04);
-    g.prof('steel', [[.53, .04], [.556, .04], [.552, .066], [.546, .1], [.538, .1], [.534, .066]], .016).box('steel', .542, .108, 0, .002, .018, .0022).ring('steel', .542, .109, .0095, .0018).box('steel', .175, .09, 0, .05, .01, .02).box('steel', .165, .1, 0, .006, .013, .022).box('dark', .165, .1075, 0, .007, .004, .003);
-    g.cyl('steel', .32, .575, .034, .003, 0, .003, 6);
-    g.prof('wood', [[-.05, .058], [-.05, .012], [-.12, -.004], [-.27, -.052], [-.278, .034], [-.14, .045]], .036, 0, .009).box('steel', -.277, -.009, 0, .006, .088, .034, .06);
-    g.prof('wood', [[-.02, .002], [.02, .002], [.008, -.05], [-.004, -.092], [-.04, -.084], [-.034, -.04]], .029, 0, .007).guard(.022, .092, .0, .032).trigger(.05, -.002); g.box('steel', .06, .046, .0182, .13, .009, .003, -.06).pin('steel', .09, .018, .004, .037).pin('steel', .02, .02, .004, .037);
-    g.part = 'mag'; g.prof('mag', curve(.098, .004, .064, .2, .074, 12, .04), .025, 0, .003); for (let i = 0; i < 5; i++) g.box('mag', .137 + i * i * .0034, -.03 - i * .034, 0, .046, .004, .028, -.1 - i * .09);
-    g.part = 'bolt'; g.box('steel', .1, .062, .0165, .05, .012, .004).cyl('steel', .12, .128, .062, .005, .03).box('steel', .124, .062, .025, .008, .008, .02);
-    return { muzzle: [.615, .05], eject: [.09, .066, .02], iron: .1105, mount: [.06, .094], lh: [.28, .03], stock: .275, magAt: [.13, -.08], side: 1 };
+    g.cyl('steel', .2, .575, .05, .0098).brake(.57, .046, .05, .0148, 2).cyl('steel', .2, .4, .082, .0112).prof('steel', [[.38, .036], [.412, .036], [.412, .1], [.396, .1], [.384, .088]], .025, 0, .004);
+    g.prof('main', [[-.052, .066], [.19, .066], [.194, .03], [.188, -.006], [.05, -.008], [-.046, -.002], [-.054, .02]], .041, 0, .004).prof('main', soft([[-.05, .062], [.186, .062], [.184, .088], [.17, .094], [-.03, .096], [-.052, .08]], 1), .038, 0, .0105); for (let i = 0; i < 4; i++) g.prof('main', [[.0 + i * .038, .07], [.012 + i * .038, .07], [.012 + i * .038, .0965], [.0 + i * .038, .0965]], .0385, 0, .0106);
+    g.prof('main', [[.07, .012], [.182, .012], [.18, -.002], [.07, -.004]], .0445, 0, .0016).prof('main', [[-.04, .012], [.03, .012], [.03, .034], [-.04, .034]], .0432, 0, .0014);
+    g.prof('wood', soft([[.196, .018], [.35, .022], [.372, .032], [.372, .066], [.196, .068]], 1), .052, 0, .0125).prof('wood', soft([[.198, .072], [.372, .072], [.372, .1], [.35, .104], [.198, .1]], 1), .042, 0, .0125); if (!g.lod) for (const s of [-1, 1]) for (let i = 0; i < 3; i++) g.box('dark', .235 + i * .042, .044, s * .0255, .028, .0075, .003).box('dark', .235 + i * .042, .088, s * .0205, .026, .006, .003); g.box('steel', .194, .056, 0, .012, .082, .05).box('steel', .376, .058, 0, .012, .062, .044);
+    g.butt('wood', [[-.045, .064], [-.045, .004], [-.1, -.008], [-.24, -.052], [-.272, -.062], [-.28, -.05], [-.284, .036], [-.27, .046], [-.13, .052]], -.281, -.064, .044, .044).grip('wood', -.004, -.004, .98, .036).guard(.026, .098, .0, .034).trigger(.05, -.002);
+    g.prof('steel', [[.0, .05], [.14, .042], [.142, .034], [.02, .036], [-.004, .034], [-.012, .042]], .0466, 0, .0015).pin('steel', .09, .018, .0055, .0445).pin('steel', .02, .012, .0055, .0445).pin('steel', .15, .02, .0045, .0445).cyl('steel', .32, .572, .032, .0036, 0, .0036, 8);
+    g.part = 'irons'; g.rear(.15, .094, .121).front(.545, .056, .121); g.part = 'mag'; g.magz('main', .098, .0, .068, .2, .08, .031, .04);
+    g.part = 'bolt'; g.box('bright', .1, .068, .0205, .056, .015, .0036).cyl('steel', .122, .134, .068, .0062, .034).box('steel', .128, .068, .027, .012, .01, .018);
+    return { muzzle: [.618, .05], eject: [.09, .07, .024], iron: .121, mount: [.06, .1], lh: [.28, .02], stock: .292, magAt: [.13, -.08], side: 1 };
   },
   mp5(g) {
-    g.cyl('steel', .23, .34, .05, .008).cyl('steel', .34, .365, .05, .0115); for (let i = 0; i < 3; i++) g.box('dark', .345 + i * .007, .05, 0, .002, .02, .024);
-    g.prof('main', [[-.09, .034], [.2, .034], [.2, .07], [-.09, .07]], .032, 0, .01).cyl('main', .06, .3, .076, .0085); g.prof('main', [[-.06, .036], [.1, .036], [.1, .006], [.05, .0], [-.05, .008]], .03);
-    g.prof('main', [[.17, .02], [.3, .024], [.3, .066], [.165, .066]], .044, 0, .011); for (let i = 0; i < 5; i++) g.box('dark', .19 + i * .022, .018, 0, .01, .005, .03);
-    g.prof('main', [[-.02, .006], [.02, .004], [.008, -.05], [-.002, -.092], [-.042, -.086], [-.034, -.04]], .028, 0, .007).guard(.024, .092, .002, .032).trigger(.052, .002); g.prof('main', [[.09, .036], [.15, .036], [.146, .002], [.096, .002]], .03);
-    g.ring('steel', .3, .093, .0125, .0022).box('steel', .3, .087, 0, .003, .012, .0022); g.part = 'irons'; g.cyl('steel', -.055, -.03, .09, .0115).box('steel', -.043, .08, 0, .03, .012, .018).box('dark', -.043, .0935, 0, .027, .009, .004); g.part = 'body';
-    for (const s of [-1, 1]) g.cyl('steel', -.25, -.085, .05, .0045, s * .013); g.prof('main', [[-.25, .072], [-.268, .07], [-.262, -.034], [-.246, -.034]], .03, 0, .005); g.cyl('steel', .2, .215, .076, .006, -.018).box('steel', .207, .076, -.018, .01, .01, .024); g.box('dark', .08, .056, .0165, .044, .013, .002); g.box('steel', -.005, .02, -.0165, .02, .005, .003, .6);
-    g.part = 'mag'; g.prof('mag', curve(.1, .004, .038, .18, .034), .021, 0, .003); for (let i = 0; i < 3; i++) g.box('mag', .126 + i * .007, -.06 - i * .034, 0, .03, .003, .023, -.12);
-    g.part = 'bolt'; g.box('steel', .08, .056, .0155, .038, .011, .003);
-    return { muzzle: [.37, .05], eject: [.08, .06, .02], iron: .0935, mount: [.06, .086], lh: [.235, .03], stock: .26, magAt: [.12, -.07] };
+    g.cyl('steel', .22, .345, .05, .0098).brake(.335, .038, .05, .014, 2);
+    g.prof('main', soft([[-.095, .034], [.2, .034], [.2, .074], [.188, .082], [-.085, .082], [-.095, .074]], 1), .041, 0, .0105).cyl('main', .05, .305, .08, .0118, 0, .0118, 20).prof('main', [[-.07, .04], [.104, .04], [.104, .004], [.05, -.002], [-.05, .004], [-.07, .014]], .037, 0, .0055).prof('main', [[-.04, .044], [.05, .044], [.05, .052], [.04, .07], [-.04, .07]], .0445, 0, .0018).rail(-.05, .15, .092);
+    g.hand('poly', .17, .3, .012, .072, .054, 2).prof('poly', soft([[.185, .012], [.225, .012], [.218, -.03], [.212, -.07], [.198, -.08], [.182, -.07], [.186, -.03]], 2), .034, 0, .009);
+    g.grip('poly', -.004, .004, .98).guard(.026, .094, .004, .033).trigger(.052, .004).prof('main', [[.088, .04], [.152, .04], [.15, -.008], [.092, -.008]], .036, 0, .005);
+    g.box('main', -.098, .054, 0, .016, .05, .044); for (const s of [-1, 1]) g.box('steel', -.18, .066, s * .0155, .16, .013, .0065); g.prof('poly', soft([[-.262, .086], [-.244, .082], [-.242, -.03], [-.25, -.046], [-.272, -.046], [-.274, .076]], 1), .04, 0, .007).prof('rubber', [[-.284, .078], [-.27, .082], [-.27, -.046], [-.282, -.044]], .041, 0, .005).box('steel', -.212, .034, 0, .06, .011, .02, .32);
+    g.cyl('steel', .205, .224, .08, .0075, -.022).box('steel', .214, .08, -.024, .013, .013, .026).box('dark', .085, .058, .0208, .052, .016, .002).box('steel', -.002, .024, -.0195, .024, .007, .005, .6).pin('steel', .03, .02, .005, .04).pin('steel', -.04, .022, .005, .04);
+    g.part = 'irons'; g.rear(-.03, .09, .1165).front(.292, .09, .1165); g.part = 'mag'; g.magz('pale', .1, -.004, .04, .172, .036, .0245);
+    g.part = 'bolt'; g.box('bright', .085, .058, .0198, .046, .012, .0036);
+    return { muzzle: [.376, .05], eject: [.08, .062, .024], iron: .1165, mount: [.05, .097], lh: [.24, .012], stock: .283, magAt: [.12, -.07] };
   },
   m249(g) {
-    g.cyl('steel', .24, .66, .055, .0105).cyl('steel', .66, .705, .055, .0135).cyl('steel', .24, .5, .028, .009).prof('steel', [[.48, .015], [.505, .015], [.505, .07], [.485, .07]], .022);
-    g.prof('main', [[-.09, .02], [.24, .02], [.24, .072], [-.09, .072]], .05, 0, .006).prof('main', [[-.06, .07], [.17, .07], [.17, .094], [-.04, .1], [-.06, .088]], .056, 0, .008).rail(-.03, .15, .101).prof('main', [[.24, .0], [.42, .006], [.42, .05], [.24, .052]], .052, 0, .012); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.box('dark', .265 + i * .026, .068, s * .014, .014, .004, .008);
-    g.prof('main', [[-.09, .068], [-.13, .066], [-.3, .062], [-.305, -.05], [-.285, -.054], [-.2, .0], [-.09, .018]], .04, 0, .008).box('rubber', -.308, .006, 0, .012, .116, .036);
-    g.prof('main', [[-.03, .02], [.012, .018], [.0, -.04], [-.01, -.086], [-.052, -.08], [-.044, -.034]], .031, 0, .007).guard(.016, .086, .014, .036).trigger(.044, .014);
-    g.prof('steel', [[.45, .066], [.47, .066], [.464, .118], [.456, .118]], .012).box('steel', .46, .126, 0, .002, .018, .0022); for (const s of [-1, 1]) g.box('steel', .46, .124, s * .009, .01, .022, .0025); g.part = 'irons'; g.box('steel', -.045, .104, 0, .02, .01, .03).ring('steel', -.045, .1265, .0065, .002); for (const s of [-1, 1]) g.box('steel', -.045, .12, s * .012, .012, .024, .003); g.part = 'body';
-    for (const s of [-1, 1]) g.cyl('steel', .5, .72, .004, .006, s * .018, .004, 8).box('steel', .725, .004, s * .018, .012, .012, .012); g.box('steel', .29, .11, .02, .12, .008, .01).box('steel', .235, .1, .02, .012, .02, .01); for (let i = 0; i < 9; i++) g.cyl('brass', .055, .1, .083 - i * i * .0016, .0042, -.03 - i * .0062, .0042, 8);
-    g.part = 'mag'; g.prof('mag', [[.02, .018], [.15, .018], [.158, -.1], [.02, -.1]], .078, -.022, .01).box('dark', .09, -.04, -.0625, .09, .05, .003);
-    g.part = 'bolt'; g.box('steel', .1, .05, .027, .04, .012, .008);
-    return { muzzle: [.71, .055], eject: [.06, .05, .032], iron: .1268, mount: [.06, .105], lh: [.32, .008], stock: .3, magAt: [.09, -.05] };
+    g.cyl('steel', .24, .67, .055, .0122).brake(.665, .06, .055, .017).cyl('steel', .24, .52, .025, .0105).prof('steel', [[.48, .012], [.512, .012], [.512, .078], [.485, .078]], .028, 0, .004);
+    g.prof('main', [[-.095, .02], [.242, .02], [.242, .076], [-.095, .076]], .06, 0, .007).prof('main', soft([[-.065, .072], [.176, .072], [.176, .098], [.16, .106], [-.04, .108], [-.065, .092]], 1), .066, 0, .0095).rail(-.034, .156, .111).prof('main', [[-.07, .034], [.2, .034], [.2, .062], [-.07, .062]], .0635, 0, .002);
+    g.hand('main', .244, .435, -.006, .054, .062, 3); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.box('dark', .275 + i * .034, .068, s * .012, .02, .006, .01);
+    g.skel('poly', -.095, .076, .205, 1.05).grip('poly', -.024, .016, 1, .036).guard(.014, .086, .014, .036).trigger(.04, .014);
+    for (const s of [-1, 1]) g.cyl('steel', .5, .72, .002, .0072, s * .021, .005, 10).box('rubber', .726, .002, s * .021, .018, .017, .016); g.prof('poly', soft([[.27, .112], [.28, .134], [.37, .14], [.376, .128], [.292, .122], [.288, .104]], 1), .017, .0, .004).prof('steel', [[.262, .05], [.286, .05], [.288, .118], [.272, .118]], .012, 0, .002); for (let i = 0; i < 9; i++) g.cyl('brass', .05, .1, .087 - i * i * .0017, .0052, -.036 - i * .0066, .0052, 9).cyl('copper', .1, .118, .087 - i * i * .0017, .0044, -.036 - i * .0066, .0012, 9);
+    g.part = 'irons'; g.rear(-.02, .111, .1385).front(.47, .066, .1385); g.part = 'mag'; g.prof('green', [[.0, .02], [.158, .02], [.166, -.1], [.158, -.11], [.008, -.11], [.0, -.1]], .086, -.026, .009).prof('green', [[.02, .0], [.142, .0], [.148, -.09], [.02, -.09]], .091, -.026, .003).box('dark', .08, .018, -.026, .15, .008, .08);
+    g.part = 'bolt'; g.box('bright', .1, .054, .0315, .046, .014, .01).box('steel', .14, .05, .04, .014, .012, .02);
+    return { muzzle: [.727, .055], eject: [.06, .05, .036], iron: .1385, mount: [.05, .116], lh: [.33, .0], stock: .312, magAt: [.09, -.05] };
   },
   m870(g) {
-    g.cyl('steel', .18, .68, .058, .0125).cyl('dark', .672, .682, .058, .0098).cyl('steel', .18, .6, .028, .0115).cyl('steel', .6, .622, .028, .0135).box('steel', .605, .044, 0, .012, .04, .014).cyl('brass', .668, .674, .074, .003);
-    g.prof('steel', [[-.06, .078], [.19, .076], [.19, .012], [.06, .006], [-.02, .004], [-.06, .03]], .034, 0, .006).box('dark', .1, .05, .0172, .07, .02, .002).box('dark', .09, .006, 0, .08, .003, .022).rail(-.02, .13, .082, .018);
-    g.prof('wood', [[-.055, .07], [-.055, .022], [-.085, -.012], [-.12, -.022], [-.3, -.064], [-.308, .034], [-.14, .036], [-.1, .046]], .036, 0, .01).box('rubber', -.31, -.015, 0, .014, .1, .034, .07).guard(-.012, .062, .004, .032).trigger(.02, .004);
-    g.box('steel', .06, .094, 0, .008, .012, .016).box('dark', .06, .0985, 0, .009, .004, .003);
-    g.part = 'bolt'; g.cyl('wood', .28, .43, .028, .0235); for (let i = 0; i < 9; i++) g.cyl('wood', .292 + i * .015, .299 + i * .015, .028, .0255); for (const s of [-1, 1]) g.box('steel', .23, .034, s * .014, .12, .008, .003);
+    g.cyl('steel', .18, .69, .06, .0148, 0, .0148, 22).cyl('dark', .682, .6925, .06, .0112).cyl('steel', .18, .6, .026, .0135, 0, .0135, 20).cyl('steel', .596, .628, .026, .0158, 0, .0158, 20).prof('steel', [[.59, .02], [.612, .02], [.612, .07], [.59, .07]], .02, 0, .004); if (!g.lod) for (let i = 0; i < 9; i++) g.prof('steel', [[.24 + i * .048, .072], [.27 + i * .048, .072], [.268 + i * .048, .081], [.242 + i * .048, .081]], .012, 0, .0014);
+    g.prof('main', soft([[-.065, .082], [.194, .08], [.194, .008], [.06, .0], [-.02, -.002], [-.065, .028]], 1), .042, 0, .008).prof('main', [[-.035, .02], [.06, .014], [.06, .07], [-.035, .07]], .0444, 0, .0018).box('dark', .11, .052, .0208, .08, .024, .0024).box('dark', .1, .0, 0, .09, .004, .026).rail(-.035, .15, .087).pin('steel', .02, .012, .005, .0455).pin('steel', -.03, .02, .005, .0455);
+    g.butt('wood', [[-.058, .076], [-.058, .022], [-.07, -.006], [-.082, -.03], [-.108, -.036], [-.128, -.028], [-.3, -.068], [-.312, -.058], [-.316, .03], [-.302, .042], [-.15, .044], [-.112, .054]], -.312, -.07, .04, .044).guard(-.01, .066, .0, .034).trigger(.018, .002);
+    g.part = 'irons'; g.rear(.0, .087, .1145).front(.655, .07, .1145); g.part = 'body';
+    g.part = 'bolt'; g.prof('wood', soft([[.262, .004], [.438, .004], [.446, .014], [.446, .044], [.262, .046]], 1), .056, 0, .0125); for (let i = 0; i < 8; i++) g.prof('wood', [[.282 + i * .019, .008], [.291 + i * .019, .008], [.291 + i * .019, .042], [.282 + i * .019, .042]], .06, 0, .0035); for (const s of [-1, 1]) g.box('steel', .22, .034, s * .0165, .12, .01, .004);
     g.part = 'mag'; g.cyl('red', .05, .1, -.004, .0001, 0, .0001, 4);
-    return { muzzle: [.685, .058], eject: [.1, .055, .02], iron: .1, front: [.671, .0775], mount: [.055, .086], lh: [.35, .02], stock: .3, magAt: [.09, -.03], pump: 1 };
+    return { muzzle: [.694, .06], eject: [.1, .055, .024], iron: .1145, mount: [.05, .092], lh: [.35, .012], stock: .322, magAt: [.09, -.03], pump: 1 };
   },
   m24(g) {
-    g.cyl('steel', .16, .78, .058, .0135, 0, .0105).cyl('steel', .78, .825, .058, .0145); for (let i = 0; i < 4; i++) g.box('dark', .79 + i * .009, .058, 0, .003, .012, .031);
-    g.cyl('steel', -.06, .17, .058, .0165).box('dark', .07, .066, .012, .07, .014, .012).rail(-.05, .16, .078);
-    g.prof('main', [[-.075, .05], [.2, .05], [.46, .046], [.47, .024], [.2, .008], [.12, .0], [.0, .002], [-.02, -.004], [-.05, -.06], [-.09, -.075], [-.12, -.068], [-.115, -.03], [-.13, -.012], [-.31, -.05], [-.318, .05], [-.29, .056], [-.16, .058], [-.115, .032]], .046, 0, .012).box('rubber', -.324, .0, 0, .016, .1, .04, .02).prof('main', [[-.16, .058], [-.275, .058], [-.27, .078], [-.165, .078]], .034, 0, .01);
-    g.guard(-.012, .058, .002, .03).trigger(.02, .002); for (const s of [-1, 1]) g.cyl('steel', .34, .58, .022, .0055, s * .02, .004, 8); g.pin('steel', .4, .02, .006, .06);
-    g.part = 'mag'; g.prof('mag', [[.06, .004], [.13, .004], [.128, -.036], [.062, -.036]], .026, 0, .004);
-    g.part = 'bolt'; g.cyl('steel', -.085, -.04, .058, .0115).cyl('steel', -.052, -.044, .05, .005, .026); g.box('steel', -.048, .046, .026, .009, .008, .034, 0); const b = new THREE.SphereGeometry(.0095, 12, 8); b.translate(.047, .042, .048); g.add('steel', b);
-    return { muzzle: [.83, .058], eject: [.07, .07, .02], iron: .1, mount: [.05, .082], lh: [.29, .018], stock: .32, magAt: [.09, -.03], boltAction: 1 };
+    g.cyl('steel', .16, .77, .06, .0158, 0, .0122, 22).brake(.765, .07, .06, .0175, 4).cyl('main', -.07, .175, .06, .0195, 0, .0195, 22).prof('main', [[-.06, .05], [.172, .05], [.172, .078], [-.06, .078]], .034, 0, .006).box('dark', .07, .068, .0165, .08, .018, .006).rail(-.055, .172, .084);
+    g.prof('poly', soft([[-.085, .056], [.2, .056], [.48, .052], [.492, .042], [.486, .016], [.3, .002], [.12, -.008], [.0, -.006], [-.03, -.012]], 1), .056, 0, .0145).grip('poly', -.036, -.0, 1, .04); if (!g.lod) for (const s of [-1, 1]) for (let i = 0; i < 4; i++) g.box('dark', .28 + i * .046, .032, s * .0275, .032, .011, .003);
+    g.skel('poly', -.075, .056, .25, 1.02).prof('poly', soft([[-.13, .054], [-.29, .054], [-.286, .078], [-.27, .084], [-.15, .084], [-.134, .074]], 1), .036, 0, .009).pin('steel', -.2, .062, .008, .042);
+    g.guard(-.012, .06, -.002, .031).trigger(.018, -.001); for (const s of [-1, 1]) g.cyl('steel', .36, .6, .016, .0068, s * .024, .005, 10).box('rubber', .604, .016, s * .024, .014, .015, .015); g.box('steel', .37, .016, 0, .026, .016, .05);
+    g.part = 'mag'; g.prof('main', soft([[.05, .0], [.138, .0], [.138, -.05], [.056, -.054]], 1), .036, 0, .005).box('main', .096, -.052, 0, .092, .01, .041, .04);
+    g.part = 'bolt'; g.cyl('bright', -.095, -.04, .06, .0135).cyl('steel', -.054, -.042, .052, .0062, .028); g.box('steel', -.048, .046, .028, .012, .01, .038, 0); const b = new THREE.SphereGeometry(.0115, 14, 10); b.translate(.05, .042, .048); g.add('dark', b);
+    return { muzzle: [.838, .06], eject: [.07, .074, .024], iron: .11, mount: [.05, .089], lh: [.3, .006], stock: .338, magAt: [.09, -.03], boltAction: 1 };
   },
   glock(g) {
-    g.prof('main', [[-.045, .026], [.15, .026], [.15, .01], [.085, .008], [.078, .002], [.02, .0], [.0, -.09], [-.052, -.084], [-.032, -.01], [-.052, .016]], .0265, 0, .004).guard(.022, .082, .004, .03).trigger(.048, .006); for (let i = 0; i < 7; i++) g.box('dark', -.012 - i * .0035 + .01, -.02 - i * .009, 0, .034, .003, .0275, -.24); g.box('dark', .12, .008, 0, .04, .003, .018);
-    g.part = 'bolt'; g.prof('steel', [[-.052, .027], [.15, .027], [.15, .054], [.145, .059], [-.05, .059], [-.052, .054]], .0255, 0, .003); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.box('dark', -.04 + i * .006, .043, s * .0128, .0025, .026, .001); g.box('dark', .05, .056, .004, .034, .008, .019).cyl('dark', .148, .154, .042, .0062); g.box('steel', -.04, .0625, 0, .008, .007, .02).box('dark', -.041, .0655, 0, .009, .0045, .0042).box('steel', .14, .0625, 0, .005, .007, .0035); g.box('white', .1373, .064, 0, .001, .003, .003); for (const s of [-1, 1]) g.box('white', -.0445, .064, s * .0062, .001, .003, .003);
-    g.part = 'mag'; g.prof('mag', [[.0, -.06], [-.045, -.056], [-.056, -.098], [.004, -.102]], .024, 0, .003);
-    return { muzzle: [.156, .042], eject: [.05, .06, .008], iron: .0655, mount: [-.012, .0595], lh: [-.01, -.036], stock: .05, magAt: [-.03, -.09], pistol: 1 };
+    g.prof('poly', soft([[-.052, .028], [.155, .028], [.155, .01], [.146, .004], [.09, .004], [.08, -.002], [.022, -.002], [.018, -.03], [.008, -.05], [.004, -.094], [-.004, -.1], [-.052, -.092], [-.056, -.084], [-.038, -.03], [-.044, -.006], [-.06, .012]], 1), .033, 0, .0065).guard(.024, .086, .003, .031).trigger(.048, .005); if (!g.lod) { g.prof('poly', [[-.03, -.022], [.006, -.022], [-.006, -.082], [-.044, -.076]], .0362, 0, .0018); for (let i = 0; i < 6; i++) g.box('dark', -.012 - i * .0024, -.03 - i * .009, 0, .03, .0028, .037, -.22); for (let i = 0; i < 3; i++) g.box('dark', .112 + i * .013, .007, 0, .006, .005, .022); g.pin('steel', .035, .014, .003, .034).pin('steel', -.03, .012, .003, .034); }
+    g.part = 'bolt'; g.prof('main', [[-.058, .029], [.156, .029], [.158, .034], [.156, .056], [.148, .064], [-.052, .064], [-.058, .058]], .032, 0, .005); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.box('dark', -.046 + i * .0078, .046, s * .0158, .0036, .028, .0016); for (let i = 0; i < 3; i++) for (const s of [-1, 1]) g.box('dark', .118 + i * .0078, .046, s * .0158, .0036, .022, .0016); g.box('bright', .05, .06, .0065, .042, .0095, .02).cyl('steel', .15, .164, .046, .0088).cyl('dark', .163, .1645, .046, .0062);
+    for (const s of [-1, 1]) g.box('steel', -.043, .0685, s * .0085, .011, .01, .0085).box('white', -.0488, .0702, s * .0085, .0006, .0034, .0034); g.box('steel', -.043, .0655, 0, .011, .004, .025).box('steel', .143, .0685, 0, .01, .01, .0036).box('red', .1378, .0708, 0, .0006, .0036, .0036);
+    g.part = 'mag'; g.prof('main', [[.006, -.064], [-.048, -.058], [-.06, -.106], [.01, -.112]], .031, 0, .004);
+    return { muzzle: [.166, .046], eject: [.05, .064, .012], iron: .0735, mount: [-.012, .0645], lh: [-.01, -.036], stock: .05, magAt: [-.03, -.09], pistol: 1 };
   },
   deagle(g) {
-    g.prof('steel', [[-.05, .024], [.2, .026], [.2, .012], [.1, .006], [.09, .002], [.02, .0], [.004, -.1], [-.058, -.094], [-.036, -.01], [-.06, .014]], .031, 0, .004).prof('rubber', [[.014, -.012], [.0, -.094], [-.052, -.089], [-.033, -.014]], .037, 0, .007).guard(.022, .094, .004, .034).trigger(.052, .006); g.prof('steel', [[.08, .03], [.23, .03], [.23, .058], [.215, .07], [.08, .07]], .03, 0, .005); g.cyl('dark', .228, .234, .05, .0078); for (let i = 0; i < 5; i++) g.box('dark', .13 + i * .016, .07, 0, .008, .003, .012); g.box('steel', .216, .074, 0, .012, .009, .004).box('white', .2095, .0765, 0, .001, .003, .003);
-    g.part = 'bolt'; g.prof('steel', [[-.06, .025], [.08, .027], [.08, .07], [-.05, .07], [-.06, .058]], .032, 0, .004); for (let i = 0; i < 7; i++) for (const s of [-1, 1]) g.box('dark', -.048 + i * .006, .046, s * .0161, .0025, .032, .001); g.box('steel', -.046, .0745, 0, .01, .009, .022).box('dark', -.047, .0775, 0, .011, .005, .0045); for (const s of [-1, 1]) g.box('white', -.0515, .0765, s * .007, .001, .003, .003); g.box('steel', -.066, .052, 0, .014, .018, .008, .5);
-    g.part = 'mag'; g.prof('mag', [[.0, -.07], [-.05, -.066], [-.06, -.108], [.004, -.112]], .026, 0, .003);
-    return { muzzle: [.236, .05], eject: [.05, .07, .01], iron: .0775, mount: [.13, .071], lh: [-.012, -.04], stock: .05, magAt: [-.03, -.1], pistol: 1 };
+    g.prof('main', soft([[-.056, .026], [.205, .028], [.205, .01], [.19, .004], [.1, .002], [.09, -.004], [.024, -.004], [.02, -.034], [.008, -.054], [.006, -.102], [-.004, -.11], [-.06, -.1], [-.062, -.09], [-.042, -.034], [-.048, -.008], [-.068, .012]], 1), .037, 0, .0062).prof('rubber', soft([[.018, -.012], [.004, -.05], [.002, -.096], [-.054, -.088], [-.036, -.03], [-.038, -.014]], 1), .043, 0, .009).guard(.026, .098, .001, .035).trigger(.052, .004); if (!g.lod) for (let i = 0; i < 6; i++) g.box('dark', -.012 - i * .0034, -.026 - i * .0105, 0, .03, .003, .0445, -.22);
+    g.prof('main', [[.08, .03], [.236, .03], [.244, .038], [.244, .062], [.226, .078], [.08, .078]], .037, 0, .0072).prof('main', [[.095, .044], [.215, .044], [.205, .064], [.095, .064]], .0405, 0, .0018).cyl('steel', .238, .25, .054, .0125).cyl('dark', .249, .2505, .054, .0088); for (let i = 0; i < 5; i++) g.prof('main', [[.108 + i * .02, .074], [.12 + i * .02, .074], [.118 + i * .02, .0835], [.11 + i * .02, .0835]], .017, 0, .0012);
+    g.box('steel', .222, .0835, 0, .014, .012, .0042).box('red', .2148, .0868, 0, .0006, .0044, .0042);
+    g.part = 'bolt'; g.prof('main', [[-.066, .027], [.082, .029], [.082, .078], [-.056, .078], [-.066, .066]], .039, 0, .0062); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.box('dark', -.052 + i * .0088, .05, s * .0192, .004, .036, .002); for (const s of [-1, 1]) g.box('steel', -.048, .0835, s * .0098, .013, .012, .0098).box('white', -.0548, .0858, s * .0098, .0006, .0038, .0038); g.box('steel', -.048, .0795, 0, .013, .005, .029).prof('steel', soft([[-.082, .062], [-.062, .066], [-.06, .042], [-.07, .04]], 1), .012, 0, .003);
+    g.part = 'mag'; g.prof('main', [[.006, -.076], [-.054, -.07], [-.066, -.116], [.01, -.124]], .034, 0, .004);
+    return { muzzle: [.252, .054], eject: [.05, .074, .014], iron: .0895, mount: [.14, .082], lh: [-.012, -.04], stock: .05, magAt: [-.03, -.1], pistol: 1 };
   },
   // Les suivantes viennent avec le Battle Royale.
   scar(g) {
-    g.cyl('steel', .2, .545, .055, .0092).cyl('steel', .545, .605, .055, .0128); for (let i = 0; i < 4; i++) g.box('dark', .556 + i * .012, .055, 0, .004, .013, .0275);
-    g.prof('tan', [[-.062, .03], [.4, .03], [.402, .07], [.392, .083], [-.05, .083], [-.062, .074]], .041, 0, .006).rail(-.045, .392, .0885); for (const s of [-1, 1]) { g.box('steel', .325, .054, s * .0225, .12, .02, .005); for (let i = 0; i < 5; i++) g.box('dark', .285 + i * .022, .054, s * .0252, .008, .021, .002); g.box('dark', .2, .066, s * .0208, .15, .006, .002); }
-    g.prof('steel', [[.24, .018], [.4, .018], [.4, .03], [.24, .03]], .026); for (let i = 0; i < 7; i++) g.box('dark', .255 + i * .021, .0165, 0, .009, .004, .024);
-    g.prof('poly', [[-.056, .032], [.2, .032], [.2, .006], [.182, -.012], [.098, -.014], [.09, .002], [.03, .003], [-.022, .008], [-.05, .018]], .033, 0, .004).pin('steel', .02, .022, .005, .036).pin('steel', .088, .018, .004, .036).box('steel', .01, .024, -.0185, .024, .006, .004, .5);
-    g.prof('poly', [[-.014, .008], [.026, .006], [.012, -.05], [.002, -.094], [-.04, -.09], [-.032, -.045]], .03, 0, .007).guard(.03, .098, .004, .034).trigger(.055, .003);
-    g.prof('tan', [[-.06, .08], [-.13, .083], [-.255, .08], [-.262, .07], [-.262, -.05], [-.24, -.054], [-.212, -.016], [-.13, .014], [-.06, .024]], .035, 0, .006, [[[-.225, .006], [-.13, .034], [-.13, .046], [-.225, .05]]]).box('tan', -.17, .087, 0, .11, .012, .028).box('rubber', -.266, .014, 0, .01, .126, .034).box('dark', -.064, .055, 0, .008, .05, .04);
-    g.box('dark', .1, .056, .0212, .066, .015, .002).box('brass', .1, .056, .0214, .04, .008, .0015); g.prof('steel', [[.41, .046], [.44, .046], [.436, .07], [.415, .07]], .018);
-    g.part = 'irons'; g.prof('steel', [[-.03, .092], [-.004, .092], [-.008, .105], [-.026, .105]], .022).ring('steel', -.017, .1175, .0062, .002); for (const s of [-1, 1]) g.box('steel', -.017, .115, s * .011, .012, .02, .003); g.prof('steel', [[.36, .092], [.385, .092], [.38, .106], [.366, .106]], .014).box('steel', .373, .1125, 0, .002, .012, .002); for (const s of [-1, 1]) g.box('steel', .373, .112, s * .008, .01, .02, .0025);
-    g.part = 'mag'; g.prof('mag', [[.104, -.004], [.176, -.004], [.182, -.128], [.112, -.132]], .027, 0, .003); for (let i = 0; i < 4; i++) g.box('mag', .143 + i * .0018, -.03 - i * .025, 0, .062, .004, .0295); g.box('dark', .148, -.133, 0, .078, .009, .031, .06);
-    g.part = 'bolt'; g.box('steel', .235, .066, .028, .016, .012, .018).box('steel', .1, .057, .0216, .05, .011, .002);
-    return { muzzle: [.612, .055], eject: [.1, .058, .024], iron: .1175, mount: [.08, .092], lh: [.31, .02], stock: .262, magAt: [.142, -.07] };
+    g.cyl('steel', .38, .55, .055, .0112).brake(.545, .068, .055, .0165).cyl('steel', .38, .46, .082, .0085);
+    g.prof('tan', soft([[-.066, .03], [.408, .03], [.412, .036], [.412, .076], [.4, .09], [-.05, .09], [-.066, .078]], 1), .05, 0, .0072, [0, 1, 2, 3].map(i => [[.232 + i * .042, .049], [.26 + i * .042, .049], [.264 + i * .042, .054], [.264 + i * .042, .062], [.26 + i * .042, .067], [.232 + i * .042, .067], [.228 + i * .042, .062], [.228 + i * .042, .054]])).cyl('dark', .2, .405, .058, .013).prof('tan', [[-.05, .042], [.19, .042], [.19, .076], [-.05, .076]], .0535, 0, .002).rail(-.05, .402, .095);
+    for (const s of [-1, 1]) g.box('main', .31, .038, s * .0275, .15, .013, .007); g.prof('main', [[.232, .014], [.405, .014], [.405, .032], [.232, .032]], .03, 0, .003); if (!g.lod) for (let i = 0; i < 9; i++) g.box('main', .244 + i * .0185, .0115, 0, .01, .007, .026);
+    g.prof('poly', [[-.06, .034], [.206, .034], [.206, .004], [.192, -.018], [.098, -.02], [.09, -.002], [.03, -.002], [-.022, .004], [-.055, .016]], .041, 0, .005).prof('poly', [[.104, .02], [.2, .02], [.196, -.012], [.104, -.014]], .045, 0, .0018).pin('steel', .02, .02, .006, .0435).pin('steel', .088, .018, .005, .0435).pin('steel', -.03, .022, .005, .0435).box('steel', .01, .024, -.0225, .028, .008, .005, .5);
+    g.grip('poly', -.006, .002, 1, .036).guard(.03, .102, .001, .035).trigger(.054, .002); g.box('main', -.07, .058, 0, .014, .06, .052);
+    g.prof('tan', soft([[-.068, .088], [-.14, .092], [-.262, .088], [-.27, .078], [-.27, -.052], [-.244, -.06], [-.216, -.018], [-.13, .012], [-.068, .022]], 1), .044, 0, .0072, [[[-.232, .002], [-.13, .034], [-.124, .042], [-.13, .052], [-.232, .056]]]).prof('tan', soft([[-.1, .088], [-.24, .088], [-.232, .103], [-.115, .103]], 1), .036, 0, .006).prof('rubber', [[-.286, .084], [-.268, .09], [-.268, -.058], [-.284, -.054]], .046, 0, .006);
+    g.box('dark', .1, .06, .0258, .076, .019, .0024);
+    g.part = 'irons'; g.rear(-.02, .095, .1235).front(.375, .095, .1235); g.part = 'mag'; g.magz('main', .102, -.006, .074, .134, .012, .034);
+    g.part = 'bolt'; g.box('steel', .235, .074, .032, .02, .015, .022).box('bright', .1, .06, .0258, .056, .014, .003);
+    return { muzzle: [.616, .055], eject: [.1, .06, .028], iron: .1235, mount: [.08, .1], lh: [.31, .012], stock: .286, magAt: [.142, -.07] };
   },
   benelli(g) {
-    g.cyl('steel', .16, .64, .06, .0126).cyl('dark', .634, .642, .06, .0098).cyl('steel', .16, .56, .029, .0122).cyl('dark', .56, .586, .029, .0136).box('steel', .54, .045, 0, .016, .044, .014).box('steel', .6, .078, 0, .02, .014, .006); for (const s of [-1, 1]) g.box('steel', .6, .083, s * .006, .016, .016, .002);
-    g.prof('main', [[-.075, .08], [.17, .08], [.175, .066], [.175, .012], [.06, .004], [-.05, .004], [-.075, .024]], .036, 0, .007).rail(-.06, .14, .085).box('dark', .085, .056, .0182, .078, .02, .002).box('dark', .085, .004, 0, .085, .003, .022).pin('steel', .035, .016, .005, .038).pin('steel', -.035, .016, .005, .038);
-    g.prof('poly', [[.178, .01], [.38, .014], [.386, .03], [.38, .058], [.178, .07]], .05, 0, .011); for (let i = 0; i < 8; i++) for (const s of [-1, 1]) g.box('dark', .205 + i * .022, .036, s * .0252, .008, .034, .002);
-    g.prof('poly', [[-.05, .01], [-.004, .006], [-.018, -.05], [-.028, -.092], [-.07, -.088], [-.062, -.04]], .031, 0, .008).guard(-.004, .072, .004, .034).trigger(.026, .003);
-    g.cyl('dark', -.24, -.07, .05, .0145).prof('poly', [[-.12, .072], [-.268, .074], [-.274, -.05], [-.25, -.052], [-.232, -.014], [-.13, .02]], .036, 0, .008).box('rubber', -.277, .012, 0, .012, .126, .036); for (let i = 0; i < 4; i++) g.box('dark', -.092 - i * .009, .034, 0, .004, .01, .018);
-    g.part = 'irons'; g.box('steel', -.04, .095, 0, .016, .012, .026).ring('steel', -.04, .1085, .0075, .0022); for (const s of [-1, 1]) g.box('steel', -.04, .104, s * .0125, .012, .024, .003);
-    g.part = 'bolt'; g.box('steel', .1, .058, .0184, .06, .014, .002).cyl('steel', .118, .126, .058, .0045, .028).box('steel', .122, .058, .024, .008, .008, .012);
+    g.cyl('steel', .16, .65, .062, .0148, 0, .0148, 22).cyl('dark', .642, .6515, .062, .0112).cyl('steel', .16, .57, .026, .0138, 0, .0138, 20).cyl('steel', .565, .598, .026, .0158, 0, .0158, 20).prof('steel', [[.535, .02], [.558, .02], [.558, .074], [.535, .074]], .021, 0, .004);
+    g.prof('main', soft([[-.082, .086], [.178, .086], [.186, .07], [.186, .008], [.06, -.002], [-.05, -.002], [-.082, .022]], 1), .045, 0, .0085).prof('main', [[-.055, .022], [.055, .016], [.055, .072], [-.055, .072]], .0472, 0, .0018).rail(-.07, .165, .091).box('dark', .105, .056, .0222, .086, .024, .0024).box('dark', .1, -.002, 0, .09, .004, .026).pin('steel', .035, .012, .0055, .0485).pin('steel', -.035, .014, .0055, .0485);
+    g.hand('poly', .184, .392, .0, .076, .06, 3);
+    g.grip('poly', -.036, .0, 1, .037).guard(-.004, .072, .0, .035).trigger(.022, .002).skel('poly', -.08, .078, .195, 1.02, 1);
+    g.part = 'irons'; g.rear(-.04, .091, .119).front(.61, .072, .119);
+    g.part = 'bolt'; g.box('bright', .105, .06, .0215, .07, .017, .0036).cyl('steel', .122, .134, .06, .0058, .032).box('steel', .128, .06, .028, .011, .011, .014);
     g.part = 'mag'; g.cyl('red', .05, .1, -.004, .0001, 0, .0001, 4);
-    return { muzzle: [.645, .06], eject: [.1, .058, .022], iron: .1085, front: [.6, .092], mount: [.05, .0885], lh: [.28, .012], stock: .275, magAt: [.09, -.03] };
+    return { muzzle: [.653, .062], eject: [.1, .06, .026], iron: .119, mount: [.05, .096], lh: [.285, .002], stock: .288, magAt: [.09, -.03] };
   },
   svd(g) {
-    g.cyl('steel', .2, .74, .052, .0088, 0, .0098).cyl('steel', .74, .81, .052, .0125); for (let i = 0; i < 5; i++) g.box('dark', .752 + i * .011, .052, 0, .004, .02, .0262); g.cyl('steel', .2, .43, .079, .0082).prof('steel', [[.42, .038], [.45, .038], [.45, .092], [.428, .092]], .02);
-    g.prof('steel', [[-.05, .064], [.19, .064], [.195, .03], [.19, -.002], [.05, -.005], [-.045, .0], [-.05, .02]], .034).prof('steel', [[-.045, .062], [.185, .062], [.182, .086], [-.03, .09], [-.045, .078]], .032, 0, .009);
-    g.prof('wood', [[.2, .022], [.42, .03], [.42, .068], [.4, .088], [.2, .092]], .042, 0, .011); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.box('dark', .235 + i * .029, .063, s * .0208, .017, .01, .0025); g.box('steel', .196, .055, 0, .009, .07, .044);
-    // crosse ajourée
-    g.prof('wood', [[-.05, .06], [-.05, .016], [-.03, -.01], [-.052, -.086], [-.092, -.082], [-.1, -.05], [-.3, -.066], [-.308, .036], [-.2, .046], [-.12, .05]], .035, 0, .01, [[[-.105, .024], [-.09, -.024], [-.255, -.036], [-.262, .014]]]).box('rubber', -.31, -.014, 0, .012, .108, .034).box('wood', -.2, .056, 0, .12, .022, .03);
-    g.guard(.018, .09, .0, .032).trigger(.044, -.002).prof('steel', [[.7, .06], [.722, .06], [.716, .09], [.706, .09]], .014).box('steel', .711, .098, 0, .002, .016, .0022).ring('steel', .711, .099, .009, .0018).box('steel', .17, .094, 0, .05, .01, .02).box('steel', .155, .104, 0, .006, .012, .022).box('dark', .155, .1105, 0, .007, .004, .003); g.box('steel', .06, .046, .0182, .13, .009, .003, -.06);
-    g.part = 'mag'; g.prof('mag', curve(.1, .002, .078, .098, .02, 6), .026, 0, .004); for (let i = 0; i < 3; i++) g.box('mag', .142 + i * .004, -.026 - i * .024, 0, .062, .004, .0285, -.1);
-    g.part = 'bolt'; g.box('steel', .1, .064, .0165, .056, .012, .004).cyl('steel', .125, .133, .064, .005, .03).box('steel', .129, .064, .025, .008, .008, .02);
-    return { muzzle: [.812, .052], eject: [.09, .068, .02], iron: .1125, mount: [.05, .087], lh: [.32, .026], stock: .305, magAt: [.14, -.05], side: 1 };
+    g.cyl('steel', .2, .745, .054, .0108, 0, .0115).brake(.74, .076, .054, .015, 4).cyl('steel', .2, .44, .084, .0098).prof('steel', [[.43, .036], [.462, .036], [.462, .102], [.438, .102]], .026, 0, .004);
+    g.prof('main', [[-.055, .068], [.2, .068], [.204, .03], [.198, -.004], [.05, -.007], [-.048, -.002], [-.056, .02]], .041, 0, .004).prof('main', soft([[-.05, .064], [.195, .064], [.193, .09], [.18, .097], [-.03, .099], [-.052, .084]], 1), .038, 0, .0105).prof('main', [[-.04, .01], [.04, .01], [.04, .034], [-.04, .034]], .0432, 0, .0014);
+    g.prof('wood', soft([[.206, .016], [.42, .026], [.432, .036], [.432, .08], [.412, .1], [.206, .104]], 1), .052, 0, .013); if (!g.lod) for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.box('dark', .242 + i * .031, .068, s * .0252, .02, .011, .0036); g.box('steel', .202, .06, 0, .012, .088, .053);
+    g.prof('wood', soft([[-.05, .066], [-.05, .012], [-.028, -.014], [-.03, -.04], [-.052, -.094], [-.098, -.09], [-.106, -.056], [-.3, -.076], [-.314, -.064], [-.318, .036], [-.302, .046], [-.2, .052], [-.12, .056]], 2), .043, 0, .0125, [[[-.11, .024], [-.094, -.024], [-.255, -.042], [-.264, .016]]]).prof('rubber', [[-.33, .036], [-.314, .042], [-.314, -.072], [-.328, -.068]], .042, 0, .005).prof('wood', soft([[-.12, .054], [-.26, .05], [-.254, .076], [-.14, .078]], 1), .034, 0, .009);
+    g.guard(.018, .092, -.002, .033).trigger(.044, -.003).prof('steel', [[.0, .052], [.14, .044], [.142, .036], [.02, .038], [-.004, .036], [-.012, .044]], .0466, 0, .0015).pin('steel', .09, .016, .005, .0445).pin('steel', .02, .012, .005, .0445);
+    g.part = 'irons'; g.rear(.14, .096, .1235).front(.71, .062, .1235); g.part = 'mag'; g.magz('main', .1, -.004, .084, .096, .018, .033);
+    g.part = 'bolt'; g.box('bright', .1, .07, .0205, .062, .015, .0036).cyl('steel', .126, .138, .07, .0062, .034).box('steel', .132, .07, .027, .012, .01, .018);
+    return { muzzle: [.818, .054], eject: [.09, .072, .024], iron: .1235, mount: [.05, .1], lh: [.32, .018], stock: .332, magAt: [.14, -.05], side: 1 };
   },
   m1911(g) {
-    g.prof('steel', [[-.05, .026], [.148, .026], [.148, .012], [.08, .008], [.074, .0], [.02, -.002], [.002, -.086], [-.05, -.08], [-.034, -.012], [-.058, .012], [-.06, .022]], .0235, 0, .004).prof('wood', [[.01, -.012], [-.004, -.08], [-.044, -.075], [-.029, -.014]], .031, 0, .006).guard(.022, .08, .003, .03).trigger(.046, .005); for (const s of [-1, 1]) for (const y of [-.02, -.068]) g.pin('brass', -.012 - (y < -.05 ? .012 : 0), y, .0026, .0325);
-    g.box('steel', -.056, .03, 0, .02, .008, .014, -.5).box('dark', -.036, .024, -.0128, .014, .005, .003);
-    g.part = 'bolt'; g.prof('steel', [[-.054, .0245], [.152, .0245], [.152, .048], [.146, .058], [-.048, .058], [-.054, .05]], .0245, 0, .004); for (let i = 0; i < 7; i++) for (const s of [-1, 1]) g.box('dark', -.044 + i * .0052, .042, s * .0123, .0022, .024, .001); g.box('dark', .055, .054, .005, .036, .008, .017).cyl('steel', .15, .157, .044, .0072).cyl('dark', .1565, .1575, .044, .0052).cyl('steel', .15, .155, .031, .0052); g.box('steel', -.04, .061, 0, .008, .007, .018).box('dark', -.041, .0638, 0, .009, .0042, .004).box('steel', .138, .0612, 0, .009, .006, .003); g.box('steel', -.062, .044, 0, .012, .016, .008, .5);
-    g.part = 'mag'; g.prof('mag', [[.0, -.058], [-.042, -.054], [-.052, -.09], [.002, -.094]], .021, 0, .003);
-    return { muzzle: [.159, .044], eject: [.05, .058, .008], iron: .0642, mount: [-.01, .0585], lh: [-.01, -.036], stock: .05, magAt: [-.03, -.085], pistol: 1 };
+    g.prof('steel', soft([[-.054, .027], [.152, .027], [.152, .01], [.144, .005], [.086, .003], [.078, -.004], [.022, -.004], [.016, -.034], [.006, -.052], [.004, -.09], [-.004, -.096], [-.052, -.088], [-.055, -.08], [-.038, -.03], [-.042, -.008], [-.066, .012]], 1), .0295, 0, .006).prof('wood', soft([[.014, -.012], [.004, -.05], [.0, -.084], [-.046, -.078], [-.032, -.03], [-.034, -.014]], 1), .0385, 0, .0085).guard(.024, .084, .001, .031).trigger(.046, .003); for (const s of [-1, 1]) for (const y of [-.022, -.07]) g.pin('brass', -.012 - (y < -.05 ? .012 : 0), y, .0036, .04);
+    g.box('steel', -.06, .03, 0, .026, .011, .018, -.5).box('dark', -.036, .022, -.0158, .018, .007, .004);
+    g.part = 'bolt'; g.prof('main', [[-.06, .028], [.156, .028], [.158, .05], [.15, .064], [-.052, .064], [-.06, .054]], .03, 0, .0058); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.box('dark', -.048 + i * .0074, .045, s * .0148, .0034, .027, .0016); g.box('bright', .055, .06, .006, .042, .0095, .0185).cyl('steel', .152, .166, .047, .0092).cyl('dark', .165, .1665, .047, .0064).cyl('steel', .152, .16, .032, .0066);
+    for (const s of [-1, 1]) g.box('steel', -.042, .0682, s * .008, .01, .0095, .008).box('white', -.0473, .0698, s * .008, .0006, .0032, .0032); g.box('steel', -.042, .0652, 0, .01, .004, .024).box('steel', .143, .0685, 0, .011, .01, .0036).box('red', .1372, .0708, 0, .0006, .0036, .0036).prof('steel', soft([[-.078, .056], [-.058, .06], [-.056, .036], [-.066, .034]], 1), .011, 0, .003);
+    g.part = 'mag'; g.prof('steel', [[.004, -.062], [-.046, -.056], [-.058, -.1], [.008, -.106]], .027, 0, .004);
+    return { muzzle: [.168, .047], eject: [.05, .064, .012], iron: .0735, mount: [-.01, .0645], lh: [-.01, -.036], stock: .05, magAt: [-.03, -.085], pistol: 1 };
   },
   therm(g) {
-    g.cyl('steel', .2, .72, .056, .0135, 0, .0115).cyl('dark', .72, .82, .056, .0185); for (let i = 0; i < 4; i++) g.box('steel', .742 + i * .02, .056, 0, .006, .012, .0385); for (let i = 0; i < 6; i++) g.box('dark', .3 + i * .05, .0685, 0, .03, .002, .004);
-    g.prof('main', [[-.1, .03], [.18, .03], [.18, .074], [.17, .08], [-.09, .08], [-.1, .07]], .04, 0, .006).rail(-.08, .3, .085).prof('main', [[.18, .026], [.44, .03], [.448, .04], [.44, .078], [.18, .08]], .05, 0, .011); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.box('dark', .22 + i * .036, .053, s * .0252, .022, .016, .002);
-    g.prof('main', [[-.1, .032], [.18, .032], [.18, .004], [.12, -.008], [.03, .0], [-.05, .004], [-.1, .016]], .036, 0, .004).prof('poly', [[-.05, .008], [-.01, .006], [-.022, -.048], [-.03, -.092], [-.072, -.088], [-.064, -.04]], .031, 0, .008).guard(-.01, .066, .002, .034).trigger(.02, .002);
-    g.box('steel', -.17, .042, 0, .15, .024, .02).prof('main', [[-.18, .082], [-.3, .082], [-.306, -.05], [-.28, -.054], [-.262, .0], [-.19, .02]], .034, 0, .006).box('rubber', -.31, .015, 0, .014, .13, .036).box('main', -.21, .093, 0, .1, .016, .03); for (const s of [-1, 1]) g.cyl('steel', .34, .6, .027, .0055, s * .022, .004, 8);
-    g.part = 'mag'; g.prof('mag', [[.06, .002], [.14, .002], [.144, -.07], [.066, -.072]], .03, 0, .004).box('dark', .105, -.072, 0, .086, .008, .034);
-    g.part = 'bolt'; g.cyl('steel', -.12, -.05, .058, .0115).cyl('steel', -.072, -.062, .05, .005, .028); g.box('steel', -.067, .044, .03, .009, .008, .036); const b = new THREE.SphereGeometry(.011, 12, 8); b.translate(.054, .04, .067); g.add('dark', b);
-    return { muzzle: [.825, .056], eject: [.06, .066, .022], iron: .1, mount: [.08, .0885], lh: [.31, .022], stock: .31, magAt: [.1, -.04], boltAction: 1 };
+    g.cyl('steel', .2, .725, .058, .0162, 0, .0135, 22).brake(.715, .115, .058, .0225, 5); if (!g.lod) for (let i = 0; i < 6; i++) g.box('dark', .3 + i * .055, .073, 0, .034, .0024, .005);
+    g.prof('main', [[-.108, .03], [.19, .03], [.19, .078], [.178, .088], [-.095, .088], [-.108, .076]], .05, 0, .0072).prof('main', [[-.09, .042], [.03, .042], [.044, .054], [.044, .076], [-.09, .076]], .0535, 0, .002).rail(-.09, .3, .093).hand('main', .188, .455, .018, .088, .062, 5);
+    g.prof('main', [[-.108, .036], [.19, .036], [.19, .0], [.12, -.014], [.03, -.006], [-.05, -.002], [-.108, .012]], .045, 0, .0052).grip('poly', -.034, .002, 1, .038).guard(-.008, .066, -.002, .035).trigger(.018, .0);
+    g.cyl('steel', -.26, -.1, .05, .015).box('steel', -.18, .03, 0, .16, .012, .022).prof('poly', soft([[-.19, .09], [-.312, .09], [-.322, .08], [-.322, -.052], [-.292, -.06], [-.266, -.004], [-.2, .016]], 1), .044, 0, .0085, [[[-.294, .006], [-.262, .014], [-.262, .034], [-.294, .034]]]).prof('rubber', [[-.338, .084], [-.32, .09], [-.32, -.058], [-.336, -.054]], .046, 0, .006).prof('poly', soft([[-.15, .088], [-.28, .088], [-.274, .108], [-.165, .108]], 1), .038, 0, .008);
+    for (const s of [-1, 1]) g.cyl('steel', .36, .63, .02, .0072, s * .027, .0055, 10).box('rubber', .634, .02, s * .027, .016, .016, .016);
+    g.part = 'mag'; g.prof('main', soft([[.05, .0], [.146, .0], [.152, -.082], [.062, -.086]], 1), .04, 0, .0055).prof('main', [[.066, -.012], [.132, -.012], [.138, -.07], [.074, -.072]], .0432, 0, .002).box('main', .106, -.084, 0, .104, .011, .045, .02);
+    g.part = 'bolt'; g.cyl('bright', -.128, -.05, .06, .0135).cyl('steel', -.076, -.062, .052, .0062, .03); g.box('steel', -.069, .044, .032, .012, .01, .042); const b = new THREE.SphereGeometry(.013, 14, 10); b.translate(.058, .04, .069); g.add('dark', b);
+    return { muzzle: [.834, .058], eject: [.06, .07, .028], iron: .12, mount: [.08, .098], lh: [.32, .012], stock: .338, magAt: [.1, -.04], boltAction: 1 };
   },
   // L'origine est l'encoche tenue par la main droite ; la main gauche tient la poignée, devant.
   bow(g) {
@@ -214,30 +231,29 @@ const MODELS = {
   },
 };
 
-let woodTex;
-function woodMap() {
-  if (woodTex) return woodTex;
-  const n = 256, a = layer(n, 4, 4, 311), d = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x, g = Math.sin((y / n * 14 + a[i] * 4) * 6.283) * .5 + .5, s = .62 + g * .22 + a[i] * .16; d[i * 4] = 206 * s; d[i * 4 + 1] = 122 * s; d[i * 4 + 2] = 66 * s; d[i * 4 + 3] = 255; }
-  woodTex = new THREE.DataTexture(d, n, n); woodTex.colorSpace = THREE.SRGBColorSpace; woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping; woodTex.repeat.set(4, 9); woodTex.magFilter = THREE.LinearFilter; woodTex.minFilter = THREE.LinearMipmapLinearFilter; woodTex.generateMipmaps = true; woodTex.needsUpdate = true;
-  return woodTex;
+// Relief d'une arme (creux et arêtes), calculé dans un fil à part : l'arme s'affiche tout de suite, les ombres fines arrivent juste après.
+let worker, wid = 0; const waits = new Map();
+function relief(geos) {
+  const rel = { uRl: { value: FLAT }, uRlo: { value: new THREE.Vector3() }, uRls: { value: new THREE.Vector3() } }, list = geos.map(g => g.attributes.position.array), put = ({ o, nx, ny, nz, min, step }) => {
+    const t = new THREE.Data3DTexture(o, nx, ny, nz); t.format = THREE.RGFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; rel.uRl.value = t; rel.uRlo.value.set(...min); rel.uRls.value.set(1 / (nx * step), 1 / (ny * step), 1 / (nz * step)); };
+  if (worker === undefined) try { worker = new Worker(new URL('./relief.js', import.meta.url), { type: 'module' }); worker.onmessage = e => { waits.get(e.data.id)?.(e.data); waits.delete(e.data.id); }; worker.onerror = () => { worker = null; }; } catch { worker = null; }
+  if (worker) { waits.set(++wid, put); worker.postMessage({ id: wid, list }); } else setTimeout(() => put(bake(list)), 0); return rel;
 }
 
-// Un jeu de matières par arme affichée : la lumière ambiante suit le porteur.
+// Un jeu de matières par arme affichée : la lumière ambiante suit le porteur. `make(relief)` en tire une copie liée aux creux d'une arme.
 export function gunMaterials(probe, finish = 0, low = false) {
-  const S = (p, grain = null, scale = 5) => { const m = new THREE.MeshStandardMaterial(p); return probe ? lit(m, { uProbe: probe, grain, scale }) : m; }, f = FINISHES[finish % FINISHES.length][1];
+  const S = (p, grain = null, scale = 5, wear = 1) => { const make = rel => { const m = new THREE.MeshStandardMaterial(p); if (probe) lit(m, { uProbe: probe, grain, scale, wear }); if (rel && m.userData.rel) { Object.assign(m.userData.rel, rel); } if (m.userData.rel) m.userData.make = make; return m; }; return make(null); }, f = FINISHES[finish % FINISHES.length][1], A = (c, metalness, roughness, wear = 1, scale = 5) => S({ color: c, metalness, roughness }, 'arme', scale, wear);
   return {
-    steel: S({ color: '#3b3e42', metalness: .9, roughness: .46 }, 'metal'), dark: S({ color: '#0f1011', metalness: .3, roughness: .75 }, 'poly'),
-    main: S({ color: f || '#25272a', metalness: f ? .15 : .55, roughness: f ? .66 : .52 }, 'metal'), tan: S({ color: f || '#8d7a58', metalness: .1, roughness: .62 }, 'metal'), poly: S({ color: '#1b1c1e', metalness: 0, roughness: .68 }, 'poly'), mag: S({ color: f && finish !== 4 ? f : '#232528', metalness: .4, roughness: .55 }, 'metal'),
-    wood: S({ color: f && finish > 1 ? f : '#ffffff', map: f && finish > 1 ? null : woodMap(), metalness: 0, roughness: .42 }, 'poly'), rubber: S({ color: '#121314', metalness: 0, roughness: .9 }, 'poly'), brass: S({ color: '#c79a45', metalness: .9, roughness: .3 }),
-    red: S({ color: '#a32b22', roughness: .6 }), green: S({ color: '#46523a', roughness: .72 }, 'poly'), orange: S({ color: '#c9682a', roughness: .7 }, 'poly'), yellow: S({ color: '#d9ac2e', roughness: .6 }, 'poly'), blue: S({ color: '#2f6fa3', roughness: .5 }, 'poly'), cloth: S({ color: '#e6e0d2', roughness: .95 }, 'cloth'), white: S({ color: '#f4f4ee', roughness: .6, emissive: '#6d6d66' }), bright: S({ color: '#c9ced2', metalness: .95, roughness: .28 }),
+    main: A(f || '#46494d', f ? .1 : .42, f ? .64 : .56), steel: A('#6b6e71', .62, .42, .8), poly: A('#2f3235', .04, .66, .75), dark: A('#101112', .2, .78, .25), tan: A(f || '#8b7755', .06, .62), mag: A(f && finish !== 4 ? f : '#46494d', .3, .56), pale: A(f && finish !== 4 ? f : '#8e8f8c', .4, .5),
+    wood: S({ color: f && finish > 1 ? f : '#5f3d29', metalness: 0, roughness: .6 }, 'bois', 4), rubber: A('#17181a', 0, .86, .35), brass: A('#c08a34', .85, .32, .5), copper: A('#b0603a', .85, .34, .4), bright: A('#a9acae', .85, .32, .7),
+    red: A('#a32b22', .05, .55, .7), green: A('#4a5239', .05, .7), orange: A('#c9682a', .05, .66, .6), yellow: A('#d9ac2e', .05, .6, .7), blue: A('#2f6fa3', .05, .5, .7), cloth: S({ color: '#e6e0d2', roughness: .95 }, 'cloth'), white: S({ color: '#f4f4ee', roughness: .6, emissive: '#6d6d66' }),
     lens: S({ color: '#1b2c3c', metalness: .95, roughness: .06, transparent: true, opacity: .9 }), clear: S({ color: '#a8c8d8', metalness: 0, roughness: .04, transparent: true, opacity: .1, depthWrite: false }),
   };
 }
 
 const optics = {
-  reddot(g) { g.box('poly', .02, .006, 0, .05, .012, .026); g.cyl('main', -.012, .058, .03, .0185, 0, .0185, 24, true).cyl('dark', -.012, .058, .03, .0168, 0, .0168, 24, true); for (const f of [-.012, .058]) g.ring('main', f, .03, .0177, .0019); g.cyl('poly', .015, .03, .053, .006).pin('poly', .022, .03, .007, .012, .022); return { y: .03, f: .058, r: .0165 }; },
-  holo(g) { g.box('main', .03, .007, 0, .082, .014, .032); for (const s of [-1, 1]) g.box('main', .05, .032, s * .0195, .034, .042, .004); g.box('main', .05, .054, 0, .038, .005, .043).box('main', .0, .02, 0, .026, .014, .03).box('dark', -.013, .02, .006, .002, .006, .006); return { y: .033, f: .05, r: .0175, square: 1 }; },
+  reddot(g) { g.prof('main', [[-.02, .0], [.05, .0], [.046, .012], [-.016, .012]], .03, 0, .003); for (let i = 0; i < 2; i++) g.box('main', .002 + i * .03, .013, 0, .014, .01, .024); g.cyl('main', .0, .042, .036, .0238, 0, .0238, 30, true).cyl('dark', .0, .042, .036, .0218, 0, .0218, 30, true); for (const f of [.0, .042]) g.ring('main', f, .036, .0228, .0021); g.cyl('main', .013, .027, .0635, .0075).pin('main', .02, .036, .0085, .012, .0275).pin('steel', .02, .006, .004, .035); return { y: .036, f: .042, r: .0215 }; },
+  holo(g) { g.prof('main', [[-.026, .0], [.078, .0], [.078, .014], [-.02, .016], [-.026, .01]], .038, 0, .003); for (const s of [-1, 1]) g.prof('main', soft([[.022, .01], [.062, .01], [.056, .058], [.036, .062]], 1), .0044, s * .0262, .0014); g.prof('main', [[.032, .0605], [.058, .0605], [.055, .066], [.036, .066]], .056, 0, .002).box('main', .0, .02, 0, .03, .01, .032).box('dark', -.0165, .012, .008, .002, .006, .007).box('dark', -.0165, .012, -.008, .002, .006, .007).pin('steel', .05, .008, .005, .044); return { y: .038, f: .05, r: .0225, square: 1 }; },
   acog(g) { g.box('main', .04, .006, 0, .06, .012, .024); g.cyl('main', -.03, .02, .036, .0175, 0, .0155).cyl('main', .02, .07, .036, .0145).cyl('main', .07, .115, .036, .0155, 0, .021); g.box('main', .045, .024, 0, .05, .02, .02).cyl('lens', .1152, .116, .036, .019).cyl('lens', -.031, -.0302, .036, .0145).box('red', .045, .052, 0, .05, .003, .006).pin('steel', .045, .036, .0065, .04); return { y: .036, f: .11, r: .015 }; },
   thermal(g) { for (const f of [-.01, .09]) g.box('steel', f, .007, 0, .022, .014, .03); g.prof('main', [[-.08, .014], [.15, .014], [.16, .024], [.16, .072], [.145, .084], [-.06, .084], [-.08, .07]], .05, 0, .007); g.cyl('main', .16, .215, .046, .0275).cyl('dark', .213, .217, .046, .0245).cyl('lens', .2165, .2175, .046, .0225); g.cyl('main', -.125, -.08, .046, .0195, 0, .0225).cyl('rubber', -.145, -.125, .046, .0215).cyl('lens', -.1462, -.1452, .046, .017); g.box('dark', .03, .0855, 0, .1, .003, .034).box('red', .1, .0875, .008, .008, .003, .006); for (const s of [-1, 1]) for (let i = 0; i < 5; i++) g.box('dark', .0 + i * .02, .05, s * .0252, .008, .034, .002); g.cyl('steel', .05, .07, .094, .0095); return { y: .046, f: .2, r: .018 }; },
   scope(g) { for (const f of [-.02, .08]) { g.box('steel', f, .008, 0, .018, .016, .026); g.ring('steel', f, .036, .0165, .0036); } g.cyl('main', -.1, .19, .036, .0148).cyl('main', -.17, -.1, .036, .0215, 0, .0155).cyl('main', .19, .24, .036, .0155, 0, .0275).cyl('main', .24, .29, .036, .0275).cyl('lens', .2885, .2895, .036, .025).cyl('lens', -.1712, -.1702, .036, .0195).cyl('steel', .022, .042, .058, .0095).pin('steel', .032, .036, .009, .056); const t = new THREE.CylinderGeometry(.0105, .0105, .02, 16); t.translate(0, .06, -.032); g.add('steel', t); return { y: .036, f: .28, r: .02 }; },
@@ -258,17 +274,18 @@ function geometry(id, optic, sup, lod = 0, skin = '') {
   } else info.eye = info.iron;
   const out = { info, parts: {}, moves: skin && !info.item ? addParts(skin, g, info, outline(g.parts)) : [] };
   for (const [p, mats] of Object.entries(g.parts)) { out.parts[p] = {}; for (const [m, l] of Object.entries(mats)) out.parts[p][m] = mergeGeometries(l.map(q => { const c = q.clone(); for (const a of Object.keys(c.attributes)) if (!['position', 'normal', 'uv', 'wear'].includes(a)) c.deleteAttribute(a); if (!c.attributes.wear) c.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(c.attributes.position.count), 1)); return c; })); }
+  if (!lod && !info.item) { const solid = []; for (const [p, mats] of Object.entries(g.parts)) if (!(p === 'irons' && info.sight) && !out.moves.some(m => m.part === p)) for (const [m, l] of Object.entries(mats)) if (!['clear', 'lens', 'white'].includes(m)) solid.push(...l.filter(q => !q.userData.open)); let rel; Object.defineProperty(out, 'rel', { get: () => rel ||= relief(solid) }); }
   geoCache.set(key, out);
   return out;
 }
 
 // Arme d'un autre joueur : un seul objet, une seule matière, couleurs portées par les sommets.
-const TINT = { steel: '#4c5054', dark: '#0f1011', main: '#33363a', tan: '#a08c66', poly: '#232527', mag: '#2f3235', wood: '#80502e', rubber: '#121314', brass: '#b08a40', red: '#a32b22', green: '#46523a', orange: '#c9682a', yellow: '#d9ac2e', blue: '#2f6fa3', cloth: '#e6e0d2', white: '#f4f4ee', bright: '#b9bec2', lens: '#16242f' }, mono = new Map();
+const TINT = { steel: '#5f6266', dark: '#101112', main: '#46494d', tan: '#8b7755', poly: '#2f3235', mag: '#46494d', pale: '#8e8f8c', copper: '#b0603a', wood: '#7a4728', rubber: '#121314', brass: '#b08a40', red: '#a32b22', green: '#46523a', orange: '#c9682a', yellow: '#d9ac2e', blue: '#2f6fa3', cloth: '#e6e0d2', white: '#f4f4ee', bright: '#b9bec2', lens: '#16242f' }, mono = new Map();
 const REST = { kick: 0, ads: 0, eq: 1, sway: [0, 0] }, still = new THREE.Object3D(), N3 = new THREE.Matrix3(), va = new THREE.Vector3();
 export function gunMono(id, optic, sup, fin, lod, skin = '') {
   const key = [id, optic, sup, skin ? '' : fin, lod, skin].join('|'); if (mono.has(key)) return mono.get(key);
   const { info, parts, moves } = geometry(id, optic, sup, lod, skin), f = FINISHES[fin % FINISHES.length][1], P = [], N = [], C = []; if (skin) return monoSkin(key, info, parts, moves);
-  for (const [p, ms] of Object.entries(parts)) { if (p === 'irons' && info.sight) continue; for (const [m, g] of Object.entries(ms)) { if (m === 'clear') continue; const c = new THREE.Color(f && (m === 'main' || m === 'tan' || m === 'mag' && fin !== 4 || m === 'wood' && fin > 1) ? f : TINT[m] || TINT.steel), a = g.attributes; for (let i = 0; i < a.position.count; i++) { P.push(a.position.getX(i), a.position.getY(i), a.position.getZ(i)); N.push(a.normal.getX(i), a.normal.getY(i), a.normal.getZ(i)); C.push(c.r, c.g, c.b); } } }
+  for (const [p, ms] of Object.entries(parts)) { if (p === 'irons' && info.sight) continue; for (const [m, g] of Object.entries(ms)) { if (m === 'clear') continue; const c = new THREE.Color(f && (m === 'main' || m === 'tan' || (m === 'mag' || m === 'pale') && fin !== 4 || m === 'wood' && fin > 1) ? f : TINT[m] || TINT.steel), a = g.attributes; for (let i = 0; i < a.position.count; i++) { P.push(a.position.getX(i), a.position.getY(i), a.position.getZ(i)); N.push(a.normal.getX(i), a.normal.getY(i), a.normal.getZ(i)); C.push(c.r, c.g, c.b); } } }
   const o = { info, g: weldGeometry([['position', new Float32Array(P), 3, 8192], ['normal', new Float32Array(N), 3, 256], ['color', new Float32Array(C), 3, 0]], P.length / 3) }; mono.set(key, o); return o;
 }
 
@@ -282,10 +299,10 @@ function monoSkin(key, info, parts, moves) {
 }
 
 export function buildGun(id, { optic = 'iron', sup = 0, mats, shadow = true, skin = '' } = {}) {
-  const { info, parts, moves } = geometry(id, optic, sup, 0, skin), root = new THREE.Group(), o = { root, info, id, optic, skin };
+  const G = geometry(id, optic, sup, 0, skin), { info, parts, moves } = G, root = new THREE.Group(), o = { root, info, id, optic, skin }, own = {}, mat = m => { const b = mats[m] || mats.steel; return b.userData?.make && G.rel ? own[m] ||= b.userData.make(G.rel) : b; };
   for (const [p, ms] of Object.entries(parts)) {
     const grp = new THREE.Group(); grp.name = p; o[p] = grp; root.add(grp);
-    for (const [m, g] of Object.entries(ms)) { const mesh = new THREE.Mesh(g, mats[m] || mats.steel); mesh.castShadow = shadow; mesh.receiveShadow = false; grp.add(mesh); }
+    for (const [m, g] of Object.entries(ms)) { const mesh = new THREE.Mesh(g, mat(m)); mesh.castShadow = shadow; mesh.receiveShadow = false; grp.add(mesh); }
   }
   if (o.irons && info.sight) o.irons.visible = false;
   if (skin) {                                                          // pièces mobiles et particules du skin

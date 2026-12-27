@@ -9,6 +9,7 @@ import { ViewModel } from './viewmodel.js';
 import { Audio } from './audio.js';
 import { Soldier, DEFAULT_LOOK, prepare } from './soldier.js';
 import { loadKit } from './tenue.js';
+import { probe as light } from './light.js';
 import { open as poster } from './charge.js';
 import { buildGun, gunMaterials } from './guns.js';
 import { UI } from './ui.js';
@@ -103,9 +104,9 @@ function menuScene(dt, t) {
   if (z > .002) { cam.position.addScaledVector(f, 1.35 * z).addScaledVector(r, wide ? .26 * z : 0); cam.position.y += (p.y + 1.32 - cam.position.y) * z; cam.rotation.x += (-.02 - cam.rotation.x) * z; cam.updateMatrixWorld(); } menu.fill.position.copy(cam.position).addScaledVector(r, -2).setY(4); menu.fill.target.position.copy(p).setY(1);
   menu.sol.root.visible = !arm; menu.sol.root.position.copy(p); menu.sol.root.rotation.y = v[3] + Math.PI + menu.yaw; menu.sol.pose(dt, { mx: 0, mz: 0, pitch: -.12 }); w.probe(p.x, 1.2, p.z, menu.sol.probe.value);
   if (arm) {
-    const id = menu.show || S.lo.p, op = id === S.lo.p ? S.lo.po : id === S.lo.s ? S.lo.so : 'iron', sk = menu.skin ?? app.skinOf(id), k = [id, op, S.lo.sup, S.lo.fin, sk].join(); if (menu.gkey !== k) { menu.gun?.root.parent?.remove(menu.gun.root); menu.gkey = k; const m = gunMaterials(null, S.lo.fin); menu.pulse ||= { value: 0 }; menu.gun = buildGun(id, { optic: op, sup: S.lo.sup, mats: sk ? skinMaterials(sk, null, m, menu.pulse) : m, skin: sk }); w.scene.add(menu.gun.root); }
+    const id = menu.show || S.lo.p, op = id === S.lo.p ? S.lo.po : id === S.lo.s ? S.lo.so : 'iron', sk = menu.skin ?? app.skinOf(id), k = [id, op, S.lo.sup, S.lo.fin, sk].join(); if (menu.gkey !== k) { menu.gun?.root.parent?.remove(menu.gun.root); menu.gkey = k; menu.gp ||= light(); const m = gunMaterials(menu.gp, S.lo.fin); menu.pulse ||= { value: 0 }; menu.gun = buildGun(id, { optic: op, sup: S.lo.sup, mats: sk ? skinMaterials(sk, menu.gp, m, menu.pulse) : m, skin: sk }); w.scene.add(menu.gun.root); }
     if (menu.gun.tick) { const K = menu.kk ||= { kick: 0, ads: 0, eq: 1, sway: [0, 0] }; menu.pulse.value *= Math.exp(-dt * 5); K.kick *= Math.exp(-dt * 7); menu.gun.tick(t, K); }
-    const I = menu.gun.info, g = menu.gun.root, L = I.muzzle[0] + I.stock; g.visible = true; menu.gunRot += dt * .35; const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.sin(t * .5) * .06, v[3] - Math.PI / 2 + .25 + Math.sin(menu.gunRot) * .5 + menu.yaw - .5, 0, 'YXZ')); g.quaternion.copy(q); g.position.copy(cam.position).addScaledVector(f, .62 + L * .72).addScaledVector(r, wide ? .15 + L * .16 : 0).add(new THREE.Vector3(0, 0, (I.muzzle[0] - I.stock) / 2).applyQuaternion(q)); g.position.y -= wide ? .03 : -.05;
+    w.probe(p.x, v[1], p.z, menu.gp.value); const I = menu.gun.info, g = menu.gun.root, L = I.muzzle[0] + I.stock; g.visible = true; menu.gunRot += dt * .35; const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.sin(t * .5) * .06, v[3] - Math.PI / 2 + .25 + Math.sin(menu.gunRot) * .5 + menu.yaw - .5, 0, 'YXZ')); g.quaternion.copy(q); g.position.copy(cam.position).addScaledVector(f, .62 + L * .72).addScaledVector(r, wide ? .15 + L * .16 : 0).add(new THREE.Vector3(0, 0, (I.muzzle[0] - I.stock) / 2).applyQuaternion(q)); g.position.y -= wide ? .03 : -.05;
   } else if (menu.gun) menu.gun.root.visible = false;
 }
 let drag = null; canvas.addEventListener('pointerdown', e => { if (app.state === 'menu') drag = e.clientX; else if (app.state === 'game' && !app.input.locked) app.resume(); }); addEventListener('pointermove', e => { if (drag !== null) { menu.yaw += (e.clientX - drag) * .008; drag = e.clientX; } }); addEventListener('pointerup', () => { drag = null; });

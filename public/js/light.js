@@ -39,6 +39,14 @@ const GRAIN = {
   metal: `diffuseColor.rgb *= .80 + .40 * g1.r; roughnessFactor = clamp( roughnessFactor + ( g1.g - .5 ) * .34 + ( g2.b - .5 ) * .10, .12, 1.0 ); gH = ( g2.b * .00006 + g3.r * .00004 ) * gF;
     float gW = smoothstep( .46, .82, vWear * .52 + ( g2.a - .5 ) * .55 + ( g3.g - .5 ) * .45 + ( g1.r - .5 ) * .25 ) * .75; diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .42, .41, .40 ), gW ); metalnessFactor = mix( metalnessFactor, .95, gW ); roughnessFactor = mix( roughnessFactor, .34, gW );`,
   poly: `diffuseColor.rgb *= .84 + .32 * g1.r; roughnessFactor = clamp( roughnessFactor + ( g1.g - .5 ) * .22, .2, 1.0 ); gH = g3.b * .00016 * gF; float gW = smoothstep( .55, .8, vWear * .6 + ( g1.a - .5 ) * .5 ); diffuseColor.rgb += .035 * gW; roughnessFactor -= .18 * gW;`,
+  // arme : mat et doux, arêtes éclaircies par l'usage, ombre et crasse dans les creux (lues dans le relief de l'arme)
+  arme: `vec2 rl = texture( uRl, ( vOP + vON * .0014 - uRlo ) * uRls ).rg; float rE = smoothstep( .27, .14, rl.r ), rC = smoothstep( .44, .68, rl.r ), rA = 1.0 - .72 * smoothstep( .46, .88, rl.g );
+    float gN = g1.r * .5 + g2.g * .5, gW = clamp( vWear * smoothstep( .30, .58, gN ) * .72 + rE * smoothstep( .50, .72, gN ) * .45, 0.0, 1.0 ) * uWr;
+    diffuseColor.rgb *= ( .86 + .28 * g1.r ) * ( .92 + .16 * g2.b ); diffuseColor.rgb *= mix( 1.0, .42, rC ); diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * 1.6 + vec3( .13, .127, .12 ), gW );
+    roughnessFactor = clamp( roughnessFactor + ( g1.g - .5 ) * .26 + rC * .2 - gW * .16, .16, 1.0 ); metalnessFactor = mix( metalnessFactor, .55, gW ); gH = ( g2.b * .00005 + g3.r * .00003 ) * gF; gOcc = rA;`,
+  bois: `vec2 rl = texture( uRl, ( vOP + vON * .0014 - uRlo ) * uRls ).rg; float rC = smoothstep( .44, .68, rl.r ), rA = 1.0 - .66 * smoothstep( .46, .88, rl.g );
+    float gV = texture2D( uNoise, vec2( gq.x * 2.3 + g1.g * .06, gq.y * 26.0 ) ).r * .6 + texture2D( uNoise, vec2( gq.x * 6.0, gq.y * 90.0 + g1.r * .3 ) ).g * .4; diffuseColor.rgb *= mix( vec3( .55, .50, .46 ), vec3( 1.15, 1.12, 1.06 ), smoothstep( .22, .75, gV ) ) * ( .84 + .32 * g1.r ); diffuseColor.rgb *= mix( 1.0, .40, rC );
+    float gW = vWear * smoothstep( .36, .62, g1.g * .5 + g2.r * .5 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .36, .24, .15 ), gW * .5 ); roughnessFactor = clamp( roughnessFactor + ( gV - .5 ) * .3 + rC * .2, .2, 1.0 ); gH = gV * .00022 * gF; gOcc = rA;`,
   cloth: `vec2 gT = sin( gq * 5200.0 ); float gS = clamp( 1.6 - length( fwidth( gq ) ) * 1700.0, 0.0, 1.0 ); diffuseColor.rgb *= ( .78 + .44 * g1.r ) * ( 1.0 + .16 * gT.x * gT.y * gS ); gH = g1.r * .010 + g2.r * .0016 + gT.x * gT.y * .00010 * gS;`,
   body: `float gS = clamp( 1.6 - length( fwidth( gq ) ) * 900.0, 0.0, 1.0 ); vec2 gT = sin( gq * 2600.0 ); float gL = dot( diffuseColor.rgb, vec3( .333 ) ), gK = 1.0 - smoothstep( .22, .4, gL ) * .6; diffuseColor.rgb *= mix( 1.0, ( .74 + .52 * g1.r ) * ( 1.0 + .2 * gT.x * gT.y * gS ), gK ); gH = ( g1.r * .012 + g2.r * .0022 + gT.x * gT.y * .0002 * gS ) * gK;`,
 };
@@ -48,16 +56,18 @@ const GRAIN_FN = `#include <normal_fragment_maps>
     vec3 gX = dFdx( - vViewPosition ), gY = dFdy( - vViewPosition ), g4 = cross( gY, normal ), g5 = cross( normal, gX ); float gD = dot( gX, g4 ) * faceDirection; vec3 gB = vec3( max( gA.x, max( gA.y, gA.z ) ) ) - gA; float gM = min( max( gB.x, gB.y ), min( max( gB.y, gB.z ), max( gB.x, gB.z ) ) ); normal = normalize( abs( gD ) * normal - sign( gD ) * smoothstep( .015, .07, gM ) * ( dFdx( gH ) * g4 + dFdy( gH ) * g5 ) ); }`;
 
 // Personnages et armes : lumière ambiante lue dans le volume de sondes. 4 vec4 : moyenne puis variation selon x, y, z (a : reflets, soleil).
-export function lit(mat, { uProbe, cheap, grain = null, scale = 4 }) {
-  if (cheap) grain = null;
+export const FLAT = new THREE.Data3DTexture(new Uint8Array([128, 100]), 1, 1, 1); FLAT.format = THREE.RGFormat; FLAT.unpackAlignment = 1; FLAT.needsUpdate = true;
+export function lit(mat, { uProbe, cheap, grain = null, scale = 4, wear = 1 }) {
+  if (cheap) grain = null; const deep = grain === 'arme' || grain === 'bois'; if (deep) mat.userData.rel = { uRl: { value: FLAT }, uRlo: { value: new THREE.Vector3() }, uRls: { value: new THREE.Vector3() }, uWr: { value: wear } };
   mat.onBeforeCompile = sh => {
     sh.uniforms.uSH = uProbe;
     sh.fragmentShader = 'uniform vec4 uSH[4];\n' + sh.fragmentShader.replace('#include <lights_fragment_maps>', IBL).replace('#include <aomap_fragment>',
       `vec3 wN = inverseTransformDirection( normal, viewMatrix ); reflectedLight.indirectDiffuse = material.diffuseColor * max( vec3( 0.0 ), uSH[0].rgb + uSH[1].rgb * wN.x + uSH[2].rgb * wN.y + uSH[3].rgb * wN.z );
-       reflectedLight.indirectSpecular *= uSH[0].a;`);
+       reflectedLight.indirectSpecular *= uSH[0].a;${deep ? ' reflectedLight.indirectDiffuse *= gOcc; reflectedLight.indirectSpecular *= gOcc * gOcc; reflectedLight.directDiffuse *= .45 + .55 * gOcc; reflectedLight.directSpecular *= gOcc;' : ''}`);
+    if (deep) Object.assign(sh.uniforms, mat.userData.rel);
     if (grain) {
       sh.uniforms.uNoise = { value: noiseMap() }; sh.vertexShader = 'attribute float wear; varying float vWear; varying vec3 vOP, vON;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position; vON = normal; vWear = wear;');
-      sh.fragmentShader = 'uniform sampler2D uNoise; varying float vWear; varying vec3 vOP, vON;\n' + sh.fragmentShader.replace('#include <normal_fragment_maps>', GRAIN_FN.replace(/GSC/g, scale.toFixed(1)).replace('GRAINS', GRAIN[grain]));
+      sh.fragmentShader = (deep ? 'uniform highp sampler3D uRl; uniform vec3 uRlo, uRls; uniform float uWr; float gOcc = 1.0;\n' : '') + 'uniform sampler2D uNoise; varying float vWear; varying vec3 vOP, vON;\n' + sh.fragmentShader.replace('#include <normal_fragment_maps>', GRAIN_FN.replace(/GSC/g, scale.toFixed(1)).replace('GRAINS', GRAIN[grain]));
     }
     if (cheap) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', only('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= uSH[1].a;'));
   };
@@ -135,6 +145,7 @@ export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, s
   reflectedLight.indirectDiffuse = material.diffuseColor * gi; reflectedLight.indirectSpecular *= min( 1.0, dot( gi, vec3( .3333 ) ) * uOpen );`);
     if (leaf) f = f.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
     if (sun) f = f.replace('#include <lights_fragment_begin>', 'float bSun = vBk.a * texture2D( uSunMap, vLm ).r;\n' + only('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= bSun;'));
+    else f = f.replace('#include <lights_fragment_begin>', 'float bSun = min( 1.0, vBk.a * texture2D( uSunMap, vLm ).r * 5.0 );\n' + only('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= bSun;'));   // un point à l'ombre dans la lumière précalculée ne reçoit jamais le soleil : pas de fuite dans les angles
     sh.fragmentShader = D + (zone ? 'varying vec2 vZo; uniform vec4 uIce;\n' : '') + 'varying vec2 vLm; varying vec4 vBk; uniform sampler2D uLm, uNoise, uSunMap, uPc, uPn; uniform float uLk, uOpen, uFloor, uLift, uNear; uniform vec3 uDom; uniform vec4 uMac;\n' + f;
   };
   mat.customProgramCacheKey = () => 'land' + D;

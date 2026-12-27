@@ -3,21 +3,11 @@ import { renderTrack } from './music.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 
-// crack : claquement, body : souffle, thump : grave, tail : traîne
-const SHOTS = {
-  m4: { crack: 1, body: .9, f0: 3400, f1: 420, dec: .13, thump: .8, tf: 150, tail: .5, len: .75 },
-  ak47: { crack: .9, body: 1.15, f0: 2600, f1: 300, dec: .17, thump: 1.1, tf: 125, tail: .6, len: .85 },
-  mp5: { crack: .7, body: .8, f0: 3000, f1: 600, dec: .09, thump: .55, tf: 175, tail: .3, len: .5 },
-  m249: { crack: 1, body: 1.05, f0: 2900, f1: 340, dec: .15, thump: 1, tf: 135, tail: .55, len: .8 },
-  m870: { crack: .7, body: 1.5, f0: 1900, f1: 160, dec: .3, thump: 1.5, tf: 95, tail: .9, len: 1.2 },
-  m24: { crack: 1.5, body: 1.4, f0: 3600, f1: 200, dec: .3, thump: 1.4, tf: 105, tail: 1.2, len: 1.7 },
-  glock: { crack: .8, body: .75, f0: 3300, f1: 700, dec: .08, thump: .55, tf: 190, tail: .3, len: .5 },
-  deagle: { crack: 1.1, body: 1.2, f0: 2500, f1: 260, dec: .18, thump: 1.2, tf: 120, tail: .7, len: .95 },
-  frag: { crack: .5, body: 2, f0: 1100, f1: 60, dec: .75, thump: 2.4, tf: 62, tail: 1.8, len: 2.4 },
-};
-
 // Manipulations de chaque arme : [retrait du chargeur, insertion, culasse, vitesse de lecture]
-const ALIAS = { therm: 'svd' };                       // armes qui partagent un enregistrement
+const ALIAS = { therm: 'm24' };                       // armes qui partagent un enregistrement
+// Classe d'écho, volume du tir et de l'écho, hauteur du tir lointain.
+const ECHO = { m4: ['r', 1, .5, 1], ak47: ['k', 1.04, .55, 1], scar: ['k', 1.04, .55, .94], mp5: ['p', .86, .34, .95], m249: ['r', 1.05, .5, .9], m870: ['s', 1.12, .8, 1], benelli: ['s', 1.08, .7, 1.05], m24: ['h', 1.15, 1, 1], svd: ['h', 1.1, .85, 1.04], glock: ['p', .88, .4, 1.04], m1911: ['p', .96, .46, .9], deagle: ['h', 1.08, .7, 1.12] };
+const HARD = { metal: 'metal', corrugated: 'metal', panel: 'metal', wood: 'wood', sand: 'sand', grass: 'sand', snow: 'sand', cloth: 'sand', dirt: 'sand', flesh: 'flesh' };
 const MECH = {
   m4: ['m4_out', 'm4_in', 'm4_bolt', 1], ak47: ['ak_out', 'ak_in', 'ak_bolt', 1], mp5: ['smg_out', 'smg_in', 'smg_bolt', 1.06], m249: ['m4_out', 'ak_in', 'ak_bolt', .84], m24: ['sn_out', 'sn_in', 'sn_bolt', 1], m870: ['', 'sg_shell', 'sg_pump', 1],
   glock: ['glk_out', 'glk_in', 'glk_bolt', 1], deagle: ['pis_out', 'pis_in', 'pis_bolt', .88], m1911: ['pis_out', 'pis_in', 'pis_bolt', 1], scar: ['m4_out', 'm4_in', 'ak_bolt', .93], svd: ['ak_out', 'ak_in', 'ak_bolt', .92], benelli: ['', 'sg_shell2', 'sg_pump', 1.05], therm: ['sn_out', 'sn_in', 'sn_bolt', .9],
@@ -26,24 +16,23 @@ const LOUD = .2;                                       // niveau moyen des musiq
 const PISTOLS = ['glock', 'deagle', 'm1911'], GROUND = { corrugated: 'metal', panel: 'metal', cloth: 'sand', rock: 'concrete', water: 'wet', roof: 'concrete' };
 
 // Familles de sons réglables une par une dans les Réglages : identifiant, nom, méthodes concernées.
-export const MIX = [['arm', 'Armes et explosions', ['shot', 'mech', 'dry', 'pin']], ['pas', 'Bruits de pas', ['step', 'slide']], ['hit', 'Impacts et touches', ['hit', 'hurt', 'impact', 'whiz']], ['eng', 'Véhicules', ['engine']], ['amb', 'Ambiance (vent, mer, orage)', ['ambience', 'bed']], ['dan', 'Musique des danses', []], ['mus', 'Musique du menu', []], ['ui', 'Menus et annonces', ['ui', 'cap', 'click']], ['fx', 'Objets et autres bruits', []]];
+export const MIX = [['arm', 'Armes et explosions', ['shot', 'boom', 'mech', 'dry', 'pin']], ['pas', 'Bruits de pas', ['step', 'slide']], ['hit', 'Impacts et touches', ['hit', 'hurt', 'impact', 'whiz', 'casing']], ['eng', 'Véhicules', ['engine']], ['amb', 'Ambiance (vent, mer, orage)', ['ambience', 'bed']], ['dan', 'Musique des danses', []], ['mus', 'Musique du menu', []], ['ui', 'Menus et annonces', ['ui', 'cap', 'click']], ['fx', 'Objets et autres bruits', []]];
 const RIDE = ['car', 'jet', 'train', 'rail', 'bus'];     // souffles continus rangés avec les véhicules
 
 export class Audio {
-  constructor() { this.vol = .7; this.mix = {}; this.cat = ''; this.buf = {}; this.ear = { x: 0, y: 0, z: 0 }; }
+  constructor() { this.vol = .7; this.mix = {}; this.cat = ''; this.room = 0; this.ear = { x: 0, y: 0, z: 0 }; }
 
   async start() {
     if (this.ctx) return this.ctx.resume();
     const c = this.ctx = new AudioContext({ latencyHint: 'interactive' });
     this.master = c.createGain(); this.master.gain.value = this.vol;
-    const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.attack.value = .002; comp.release.value = .16;
+    const comp = this.comp = c.createDynamicsCompressor(); comp.threshold.value = -9; comp.knee.value = 8; comp.ratio.value = 6; comp.attack.value = .003; comp.release.value = .14;
     this.master.connect(comp).connect(c.destination);
     const n = c.sampleRate * 2; this.noise = c.createBuffer(1, n, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     this.rev = c.createConvolver(); this.rev.buffer = this.impulse(1.5, 2.6); this.revGain = c.createGain(); this.revGain.gain.value = .3; this.rev.connect(this.revGain).connect(this.master);
     this.bus = {}; this.send = {}; for (const [k] of MIX) { const b = this.bus[k] = c.createGain(), w = this.send[k] = c.createGain(); b.gain.value = w.gain.value = this.mix[k] ?? 1; b.connect(this.master); w.connect(this.rev); }
     this.song(this.wantSong);
     try { await this.load(); } catch (e) { console.error('sons réels indisponibles', e); this.bank = null; }
-    await Promise.all(Object.entries(SHOTS).filter(([k]) => k === 'frag' || !this.bank).flatMap(([k, s]) => [0, 1].map(async i => { (this.buf[k] ||= [])[i] = await this.render(s, false); if (k !== 'frag') (this.buf[k + '_s'] ||= [])[i] = await this.render(s, true); })));
   }
 
   // Quatre planches de sons. Un repère sonore au début de chacune annule le décalage propre à chaque navigateur.
@@ -78,20 +67,6 @@ export class Audio {
 
   impulse(len, pow) { const c = this.ctx, n = c.sampleRate * len | 0, b = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, pow) * (i < 400 ? i / 400 : 1); } return b; }
 
-  async render(s, sup) {
-    const sr = this.ctx.sampleRate, o = new OfflineAudioContext(1, sr * s.len | 0, sr), out = o.createGain(), sh = o.createWaveShaper(), cv = new Float32Array(513);
-    for (let i = 0; i < 513; i++) { const x = i / 256 - 1; cv[i] = Math.tanh(x * 2.6) * .92; } sh.curve = cv; out.connect(sh).connect(o.destination); out.gain.value = sup ? .34 : .85;
-    const burst = (type, f0, f1, dec, g, q = .7, at = 0) => { const b = o.createBufferSource(); b.buffer = this.noise; const f = o.createBiquadFilter(), a = o.createGain(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, at); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), at + dec); a.gain.setValueAtTime(0, 0); a.gain.setValueAtTime(g, at + .0004); a.gain.exponentialRampToValueAtTime(.0008, at + dec); b.connect(f).connect(a).connect(out); b.start(at, Math.random()); };
-    const v = rand(.95, 1.06);
-    if (!sup) burst('highpass', 1800 * v, 900, .035, s.crack * 1.2);
-    burst('lowpass', s.f0 * v * (sup ? .5 : 1), s.f1, s.dec * (sup ? .7 : 1), s.body * 1.5);
-    burst('bandpass', 900 * v, 350, s.dec * .8, s.body * .7, 1.1);
-    if (s.tail) burst('lowpass', 1000, 140, s.len * .95, s.tail * (sup ? .1 : .34));
-    const t = o.createOscillator(), a = o.createGain(); t.frequency.setValueAtTime(s.tf * v * 1.5, 0); t.frequency.exponentialRampToValueAtTime(s.tf * .3, .12); a.gain.setValueAtTime(s.thump * (sup ? .5 : 1), 0); a.gain.exponentialRampToValueAtTime(.001, .1 + s.dec * .7); t.connect(a).connect(out); t.start();
-    burst('bandpass', 2600, 2200, .02, .35, 4, .035);                 // culasse
-    return o.startRendering();
-  }
-
   listen(p, f) { if (!this.ctx) return; const L = this.ctx.listener; if (L.positionX) { L.positionX.value = p.x; L.positionY.value = p.y; L.positionZ.value = p.z; L.forwardX.value = f.x; L.forwardY.value = f.y; L.forwardZ.value = f.z; } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, 0, 1, 0); } this.ear = p; }
 
   // Sortie spatialisée ; `solid` assourdit un son derrière un mur.
@@ -106,16 +81,20 @@ export class Audio {
   shot(id, pos, sup, solid) {
     if (id === 'bow') { const o = { pos, solid, ref: 3 }; this.tick({ f: 240, f1: 120, d: .12, g: pos ? 1.1 : .5, q: 3, ...o }); this.tone(150, .16, pos ? .5 : .2, { f1: 84, type: 'triangle', pos }); return void this.tick({ f: 2600, f1: 900, d: .22, g: pos ? .5 : .2, q: .8, ...o }); }
     if (id === 'gl') { const o = { pos, solid, ref: 6 }; this.tick({ f: 420, f1: 90, d: .22, g: pos ? 3 : 1.4, type: 'lowpass', ...o }); this.tone(130, .2, pos ? 1 : .5, { f1: 46, pos }); return void this.tick({ f: 1500, f1: 500, d: .07, g: pos ? 1.2 : .5, q: 1, ...o }); }
-    id = ALIAS[id] || id;
-    if (this.bank && this.ctx && id !== 'frag') {
-      const d = pos ? Math.hypot(pos.x - this.ear.x, pos.z - this.ear.z) : 0, at = d / 343, far = pos ? Math.min(1, Math.max(0, (d - 24) / 46)) : 0, loud = id === 'm24' || id === 'm870' || id === 'svd' || id === 'benelli' || id === 'deagle';
-      if (sup) return void this.play('near', PISTOLS.includes(id) ? 's_pistol' : 's_rifle', { pos, at, solid, g: pos ? .75 : .62, ref: 3, wet: .3, rate: id === 'mp5' ? 1.08 : 1 });
-      if (far < 1) this.play('near', id, { pos, at, solid, g: (pos ? 1.05 : loud ? .92 : .74) * Math.cos(far * 1.57), ref: 7, wet: pos ? .6 : .42 });
-      if (far > 0) this.play('far', id, { pos, at, solid, g: 1.5 * Math.sin(far * 1.57), ref: 14, wet: .7 }); return;
-    }
-    if (!this.ctx || !this.buf[id]) return; const b = this.buf[id + (sup && id !== 'frag' ? '_s' : '')] || this.buf[id], s = this.ctx.createBufferSource(), d = pos ? Math.hypot(pos.x - this.ear.x, pos.z - this.ear.z) : 0;
-    s.buffer = b[Math.random() * 2 | 0]; s.playbackRate.value = rand(.97, 1.03); s.connect(this.out(pos, pos ? (id === 'frag' ? 1.05 : sup ? .6 : .9) : id === 'm24' || id === 'm870' ? .95 : .72, id === 'frag' ? 9 : sup ? 3 : 7, solid, .8)); s.start(this.ctx.currentTime + d / 343);
+    id = ALIAS[id] || id; const E = ECHO[id]; if (!this.bank || !E) return;
+    const c = this.ctx, d = pos ? Math.hypot(pos.x - this.ear.x, pos.z - this.ear.z) : 0, at = d / 343, far = pos ? Math.min(1, Math.max(0, (d - 26) / 44)) : 0;
+    if (sup) { const p = PISTOLS.includes(id) || id === 'mp5'; this.play('near', p ? 's_pistol' : 's_rifle', { pos, at, solid, g: pos ? .9 : .6, ref: 3, wet: .12, vary: .02, rate: id === 'mp5' ? .92 : 1 }); return void this.play('tail', (this.room > .5 ? 'i_' : 'o_') + E[0], { pos, at, g: pos ? .1 : .06, ref: 4, wet: 0, low: 1600 }); }
+    if (far < 1) this.play('near', id, { pos, at, solid, g: E[1] * (pos ? 1.05 : .7) * Math.cos(far * 1.57), ref: 8, wet: .1, vary: .018 });
+    if (far > 0) this.play('far', E[0], { pos, at, solid, g: 1.5 * E[1] * Math.sin(far * 1.57), ref: 17, wet: .3, rate: E[3] });
+    // Écho : dehors il roule au loin, dedans il tape contre les murs. En rafale, chaque tir coupe l'écho du précédent.
+    if (far < .5) { const r = this.room, o = this.echo ||= {}, k = pos ? 'x' : 'me', q = o[k]; if (q && c.currentTime - q.t < .6) { q.g.gain.setTargetAtTime(0, c.currentTime + at + .01, .045); q.s.stop(c.currentTime + at + .4); } const g = c.createGain(); g.gain.value = 1; const l = this.bank.tail[(r > .5 ? 'i_' : 'o_') + E[0]], s = c.createBufferSource(); s.buffer = l[Math.random() * l.length | 0]; s.playbackRate.value = rand(.97, 1.03) * (E[3] > 1 ? 1 : E[3]); s.connect(g).connect(this.out(pos, E[2] * (pos ? .78 : r > .5 ? .58 : .66), 9, solid, .1)); s.start(c.currentTime + at); o[k] = { s, g, t: c.currentTime }; }
   }
+  // Explosion : gros souffle de près, grondement qui arrive en retard et assourdi de loin.
+  boom(pos, k = 1, solid = false) {
+    if (!this.bank) return; const d = Math.hypot(pos.x - this.ear.x, pos.y - this.ear.y, pos.z - this.ear.z); this.play('boom', 'boom', { pos, solid, at: d / 343, g: 1.5 * k, ref: 13, wet: .3, vary: .06, rate: k > 1 ? .84 : 1, low: d > 30 ? Math.max(700, 9000 - d * 60) : 0 }); if (d < 45) this.play('tail', this.room > .5 ? 'i_s' : 'o_h', { pos, at: d / 343 + .02, g: .9 * k, ref: 16, rate: .72, wet: 0 });
+  }
+  // Douille qui touche le sol : petit choc mat, discret.
+  casing(pos) { this.play('imp', 'shell', { pos, g: .1, ref: 1.4, wet: .04, vary: .14 }); }
 
   // Petit bruit filtré ; sert aux pas, impacts et manipulations.
   tick(o) {
@@ -136,14 +115,16 @@ export class Audio {
     const f = { snow: 1700, sand: 1100, wet: 1500, wood: 420, metal: 800 }[ground] || 620, g = pos ? 1.5 : .42; this.tick({ f: 160, d: .12, g: g * 1.3, type: 'lowpass', pos, ref: 2.4 });
     this.tick({ f, f1: f * .45, d: .95, g, q: .7, pos, ref: 2.4 }); this.tick({ f: f * 2.6, f1: f, d: .7, g: g * .4, q: 1.1, pos, ref: 2.4 }); this.tick({ f: 240, f1: 130, d: .8, g: g * .7, type: 'lowpass', pos, ref: 2.4 });
   }
-  impact(m, pos) { if (m === 'metal' || m === 'corrugated' || m === 'panel') { this.tone(rand(1700, 3100), .16, .1, { pos, type: 'triangle' }); this.tick({ f: 3200, d: .05, g: .3, pos, q: 3 }); } else this.tick({ f: m === 'wood' ? 700 : 1700, f1: 300, d: .08, g: .34, pos, q: .8 }); }
-  whiz(pos) { this.tick({ f: rand(3800, 5200), f1: 1200, d: .13, g: .6, q: 3, pos, ref: 1.6 }); }
+  impact(m, pos) { this.play('imp', HARD[m] || 'concrete', { pos, g: .8, ref: 2.4, wet: .12, vary: .12 }); }
+  // Balle qui frôle : claquement sec du mur du son, puis souffle.
+  whiz(pos) { this.tick({ f: 4200, f1: 1800, d: .022, g: 1.1, q: .5, type: 'highpass', pos, ref: 1.8 }); this.tick({ f: rand(2300, 3100), f1: 700, d: .16, g: .5, q: 1.1, pos, ref: 1.6, at: .008 }); }
   click(f = 2400, g = .28, at = 0) { this.tick({ f, d: .028, g, q: 4, at, wet: .12 }); this.tick({ f: f * .4, d: .035, g: g * .7, q: 2, at, wet: .12 }); }
-  hit(head, kill) { this.tone(head ? 1900 : 1250, .06, .24, { type: 'triangle' }); if (kill) { this.tone(620, .16, .2, { type: 'triangle', at: .05 }); this.tone(930, .2, .16, { type: 'triangle', at: .11 }); } }
+  // Touche confirmée : un « tac » sec et mat, plus appuyé pour la tête, doublé d'un coup sourd pour une élimination. Aucune note.
+  hit(head, kill) { const t = (f, d, g, at = 0, type = 'bandpass', q = .9) => this.tick({ f, f1: f * .6, d, g, at, type, q, wet: .02 }); t(head ? 3600 : 2500, .022, head ? .95 : .7); t(260, .05, .8, 0, 'lowpass'); if (head) t(5200, .035, .5, .004, 'highpass'); if (kill) { t(1900, .03, .8, .07); t(150, .16, 1.3, .07, 'lowpass'); t(3200, .05, .35, .075); } }
   hurt() { this.tick({ f: 300, f1: 90, d: .16, g: .8, type: 'lowpass' }); }
   ui(k) { k === 'ok' ? (this.tone(520, .07, .09, { type: 'triangle' }), this.tone(780, .09, .08, { type: 'triangle', at: .05 })) : this.tone(420, .035, .05, { type: 'triangle' }); }
   cap(good) { const n = good ? [392, 523, 659] : [440, 349, 262]; n.forEach((f, i) => this.tone(f, .28, .12, { type: 'triangle', at: i * .11, wet: .5 })); }
-  pin(pos) { this.tone(2900, .1, .1, { pos, type: 'triangle' }); this.click(3000, .3, .03); }
+  pin(pos) { this.play('mech', 'dry_pis', { pos, g: .5, rate: 1.5, wet: .05 }); this.click(2600, .22, .05); }
 
   // Boucle d'une danse : le fichier déposé dans public/mus s'il existe, ramené au volume du jeu et limité à une minute. Sinon, la musique du jeu.
   async track(id) {

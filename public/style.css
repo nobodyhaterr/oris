@@ -89,11 +89,11 @@ output { font: 800 20px/1 var(--display); font-variant-numeric: tabular-nums; }
 
 /* ---- viseur ---- */
 .cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; --g: 10px; --l: 7px; --c: #fff; }
-.cross i { position: absolute; background: var(--c); box-shadow: 0 0 2px rgba(0, 0, 0, .75); }
+.cross { transition: opacity .12s; } .cross i { position: absolute; background: var(--c); box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 0 4px rgba(0, 0, 0, .4); }
 .cross .u, .cross .d { width: 2px; height: var(--l); left: -1px; } .cross .l, .cross .r { height: 2px; width: var(--l); top: -1px; }
 .cross .u { bottom: var(--g); } .cross .d { top: var(--g); } .cross .l { right: var(--g); } .cross .r { left: var(--g); }
 .cross .o { width: 4px; height: 4px; left: -2px; top: -2px; border-radius: 50%; }
-.cross .c { background: none; border: 2px solid var(--c); border-radius: 50%; width: calc(var(--g) * 2 + 6px); height: calc(var(--g) * 2 + 6px); left: calc(var(--g) * -1 - 3px); top: calc(var(--g) * -1 - 3px); }
+.cross .c { background: none; border: 2px solid var(--c); box-shadow: 0 0 0 1px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(0, 0, 0, .5); border-radius: 50%; width: calc(var(--g) * 2 + 6px); height: calc(var(--g) * 2 + 6px); left: calc(var(--g) * -1 - 3px); top: calc(var(--g) * -1 - 3px); }
 
 /* ---- en jeu ---- */
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
