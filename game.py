@@ -112,6 +112,7 @@ class Socket:
 # ==========================================================================
 class Player:
     n = 0
+    tall = 2.9                       # hauteur tolérée au contrôle des tirs
 
     def __init__(self, name, sock=None):
         Player.n += 1
@@ -368,9 +369,13 @@ class Room:
             o[0] += dm
             o[1] = o[1] or part == "h"
         for i, (dm, head) in total.items():
-            v = self.players.get(i)
+            v = self.foe(i)
             if v:
                 self.damage(v, p, dm, w, head)
+
+    def foe(self, i):
+        """Cible d'un tir, retrouvée par son numéro."""
+        return self.players.get(i)
 
     def explode(self, x, y, z, by, w="frag"):
         self.near({"t": "ex", "x": round(x, 2), "y": round(y, 2), "z": round(z, 2)}, x, z)
@@ -602,11 +607,11 @@ class Room:
         for h in m.get("h", [])[:wd["pellets"]]:
             if not isinstance(h, list) or len(h) < 5:
                 continue
-            v = self.players.get(h[0])
+            v = self.foe(h[0])
             if not v or not v.alive or v.team == p.team:
                 continue
             q = [num(c, -300, 300) for c in h[2:5]]
-            near = any(math.hypot(q[0] - a[1], q[2] - a[3]) < 1.5 and -1 < q[1] - a[2] < 2.9 for a in v.hist)
+            near = any(math.hypot(q[0] - a[1], q[2] - a[3]) < 1.5 and -1 < q[1] - a[2] < v.tall for a in v.hist)
             if not near or not self.world.clear(o, q, .45):
                 continue
             if w == "knife" and math.dist(o, q) > 3.2:

@@ -4,6 +4,7 @@ import { Kit, kitMat, busGeometry, rotorGeometry, chuteGeometry, chestGeometry }
 import { gunMono } from './guns.js';
 import { Soldier } from './soldier.js';
 import { Hud } from './brhud.js';
+import { Voltar, BOSS } from './voltar.js';
 
 const V3 = THREE.Vector3, P2 = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), T = () => performance.now() / 1000;
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), A = new V3(), B = new V3(), S = new V3(), Z = new V3(0, 0, -1);
@@ -76,7 +77,7 @@ export class Royale {
     this.begin(room.b, room); this.hud = new Hud(this);
   }
   keep(...l) { this.off.push(...l); return l[0]; }
-  dispose() { this.root.removeFromParent(); for (const o of this.off) o.dispose(); for (const p of Object.values(this.pools)) p.geometry.dispose(); this.actor?.dispose(); this.hud.dispose(); this.a.audio.beds?.(); }
+  dispose() { this.root.removeFromParent(); for (const o of this.off) o.dispose(); for (const p of Object.values(this.pools)) p.geometry.dispose(); this.actor?.dispose(); this.volt?.dispose(); this.hud.dispose(); this.a.audio.beds?.(); }
 
   // Objet répété : position, lumière (iL) et animation (iP) par exemplaire.
   inst(g, mat, n, parent = this.root) {
@@ -88,8 +89,12 @@ export class Royale {
 
   // ---- manche --------------------------------------------------------------
   begin(b, room) {
-    const now = T(); this.ph = b.ph; this.items.clear(); this.opened = new Set(b.open); for (const c of this.boxes) c.open = this.opened.has(c.c) ? 1 : 0; for (const i of b.loot) this.add(i); this.startAt = now + b.left; if (room) this.al = b.al[0] ? b.al : [room.count, room.count]; this.setBus(b.bus); this.setZone(b.zn); this.refAt = 0;
+    const now = T(); this.ph = b.ph; this.items.clear(); this.opened = new Set(b.open); for (const c of this.boxes) c.open = this.opened.has(c.c) ? 1 : 0; for (const i of b.loot) this.add(i); this.startAt = now + b.left; if (room) this.al = b.al[0] ? b.al : [room.count, room.count]; this.setBus(b.bus); this.setZone(b.zn); this.setBoss(b.v); this.refAt = 0;
   }
+  setBoss(v) { this.volt?.dispose(); this.volt = v ? new Voltar(this, v) : null; }
+  // Tir contre ce qui n'est pas un joueur.
+  hit(o, d, max) { const q = this.volt?.hit(o, d, max); return q && { ...q, ent: { id: BOSS, metal: 1 } }; }
+  struck(e) { if (e.id === BOSS) this.volt.flash = 1; }
   setBus(b) { this.path = b && { ax: b.a[0], az: b.a[1], bx: b.b[0], bz: b.b[1], h: b.h, at: T() - b.t, dur: b.dur }; if (b) { this.path.yaw = Math.atan2(-(b.b[0] - b.a[0]), -(b.b[1] - b.a[1])); } }
   setZone(z) { const now = T(); this.zone = z && { n: z.n, a: z.a, b: z.b, s: now + z.s, e: now + z.e, d: z.d }; }
   circle(now) { const z = this.zone; if (!z) return null; const k = clamp((now - z.s) / (z.e - z.s), 0, 1); return z.a.map((v, i) => v + (z.b[i] - v) * k); }
@@ -156,6 +161,7 @@ export class Royale {
     const b = this.path, k = b ? (now - b.at) / b.dur : 2; this.bus.visible = !!b && k < 1.12; if (this.bus.visible) { this.bus.position.set(b.ax + (b.bx - b.ax) * k, b.h + Math.sin(now * .9) * .5, b.az + (b.bz - b.az) * k); this.bus.rotation.set(Math.sin(now * .7) * .02 - .05, b.yaw, Math.sin(now * .53) * .035, 'YXZ'); } const bd = this.bus.visible ? this.bus.position.distanceTo(c) : 999; this.a.audio.bed('bus', bd < 160 ? .22 * Math.exp(-bd / 38) : 0, 170 + Math.sin(now * 3) * 8, 'lowpass', 2.5);
     // parachutes
     { let n = 0; const put = (p, yaw, s) => { this.chutes.setMatrixAt(n, M.compose(A.set(p.x, p.y, p.z), Q.setFromEuler(E.set(Math.sin(now * 1.1 + p.x) * .04, yaw, Math.sin(now * .8 + p.z) * .06, 'YXZ')), S.set(s, .35 + .65 * s, s))); this.sky(this.chutes, n); this.chutes.iP.setXYZW(n++, 0, 0, 1, 0); }; for (const e of this.g.ents.values()) { e.chute = e.alive && e.air === 3 ? Math.min(1, (e.chute || 0) + dt * 2.4) : 0; if (e.chute > 0 && n < 47 && now - e.at < .9) put(e.pos, e.yaw, e.chute); } if (this.air === 3 && this.actor) { this.chuteK = Math.min(1, this.chuteK + dt * 2.4); put(this.g.body.p, this.g.body.yaw, this.chuteK); } this.flush(this.chutes, n); }
+    this.volt?.update(dt, now, now + (this.g.off || 0) - .17, cam);
     // orage
     const z = this.circle(now); this.wall.visible = !!z && this.ph !== 'wait'; if (z) { const r = Math.max(.05, z[2]), u = this.wall.material.uniforms; this.wall.position.set(z[0], 62, z[1]); this.wall.scale.set(r, 1, r); u.uC.value.set(z[0], z[1]); u.uR.value = r; u.uTurn.value = Math.max(3, Math.round(r * .07)); }
     const out = z && this.ph !== 'wait' && this.air !== 1 && Math.hypot(c.x - z[0], c.z - z[1]) > z[2] ? 1 : 0; this.storm += (out - this.storm) * Math.min(1, dt * 3); this.isOut = !!out; const F = W.scene.fog, f0 = this.fog0 ||= { d: F.density, c: F.color.clone() }; F.density = f0.d * (1 + this.storm * 2.6); F.color.copy(f0.c).lerp(STORM, this.storm * .8); for (const m of [this.mat, this.imat, this.chutes.material]) m.uniforms.fogDensity.value = F.density; this.a.audio.bed('storm', this.storm * .13, 420 + Math.sin(now * 1.3) * 160, 'bandpass', .8);
@@ -210,16 +216,18 @@ export class Royale {
   // ---- messages --------------------------------------------------------------------
   // Renvoie vrai si le message est entièrement traité ici.
   on(m) {
-    const g = this.g, A = this.a, now = T();
+    const g = this.g, A = this.a, now = T(); if (this.volt?.on(m)) return true;
     switch (m.t) {
       case 's': if (m.i) { for (const q of m.i[0]) this.add(q); for (const i of m.i[1]) this.items.delete(i); for (const c of m.i[2]) this.unlock(c); this.refAt = 0; } return false;
       case 'wt': this.startAt = now + m.left; return true;
       case 'go': {
         const tm = new Map(m.tm); for (const p of g.players()) { p.tm = tm.get(p.id) ?? p.tm; p.al = 1; } for (const e of g.ents.values()) { e.alive = false; e.buf.length = 0; e.air = 0; e.at = 0; e.dance(); if (e.sol) { e.sol.dead = 0; e.sol.root.visible = false; } }
-        g.stopDance(true); this.items.clear(); for (const i of m.loot) this.add(i); this.opened.clear(); for (const c of this.boxes) c.open = 0; this.setBus(m.bus); this.setZone(m.zn); this.al = m.al; this.ph = 'fly'; this.refAt = 0; this.slots.fill(null); this.sel = -1; for (const k in this.am) this.am[k] = 0;
+        g.stopDance(true); this.items.clear(); for (const i of m.loot) this.add(i); this.opened.clear(); for (const c of this.boxes) c.open = 0; this.setBus(m.bus); this.setZone(m.zn); this.setBoss(m.v); this.al = m.al; this.ph = 'fly'; this.refAt = 0; this.slots.fill(null); this.sel = -1; for (const k in this.am) this.am[k] = 0;
         if (tm.has(g.you)) { g.alive = true; g.hp = 100; this.air = 1; g.orbit = null; this.orbit = { yaw: this.path.yaw + .5, pitch: -.32 }; this.place = 0; A.ui.hp(100); } this.hud.inv(); A.audio.cap(true); this.hud.go(); return true;
       }
       case 'jp': { const b = g.body; b.spawn(m.x, m.y, m.z, this.orbit.yaw); b.pitch = clamp(this.orbit.pitch, -.9, -.2); this.air = 2; this.jumpAt = now; g.orbit = null; const y = this.path?.yaw || 0; this.v.set(-Math.sin(y) * 12, -4, -Math.cos(y) * 12); A.audio.tick({ f: 500, f1: 1500, d: .6, g: .5, q: .5 }); return true; }
+      case 'vd': { this.volt?.die(m.p); const me = m.id === g.you; A.ui.say(me ? 'Tu as vaincu VOLTAR' : `${g.info(m.id)?.n || 'Quelqu’un'} a vaincu VOLTAR`, true); if (me) A.audio.cap(true); return true; }
+      case 'pu': { const b = g.body; b.v.x += m.v[0]; b.v.z += m.v[2]; b.v.y = Math.max(b.v.y, m.v[1]); b.ground = false; return true; }
       case 'inv': this.setInv(m); return true;
       case 'no': this.hud.note(m.s); return true;
       case 'ux': { const h = this.heal; this.heal = null; if (m.ok && h) A.audio.tone(660, .18, .12, { type: 'triangle' }); return true; }

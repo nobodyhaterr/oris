@@ -6,6 +6,7 @@ import random
 
 from bots import CROUCH, LEVELS, SPRINT, Brain, wrap
 from game import AIR, MAX_PLAYERS, WEAPONS, Player, Room, Socket, now, num
+from voltar import BOSS, Voltar
 
 WAIT = int(os.environ.get("ORIS_WAIT", 16))                             # secondes sur la place avant le décollage
 HIGH = 150                            # altitude du bus
@@ -199,7 +200,7 @@ class Hunter(Brain):
         if len(g) < 2 or random.random() < .45:
             best, bs = None, 60 if g else 160
             for k, q in enumerate(r.data["loot"]):
-                if k in self.done or w.spots[k] < 0 or (k in r.opened if q[3] else k not in r.ground):
+                if k in self.done or w.spots[k] < 0 or r.boss and q[1] > r.boss.home[1] - 2 or (k in r.opened if q[3] else k not in r.ground):
                     continue
                 d = math.hypot(q[0] - me.x, q[2] - me.z) + 3 * abs(q[1] - me.y) + random.random() * 9 - 5 * (q[3] in (1, 3))
                 if d < bs and not (z and math.hypot(q[0] - z["b"][0], q[2] - z["b"][1]) > z["b"][2] + 25):
@@ -354,6 +355,7 @@ class Royale(Room):
         self.opened, self.zone, self.stage, self.bus = set(), None, -1, None
         self.shots, self.shot_n, self.hot, self.tn = {}, 0, [], 0
         self.hash, self.hash_at, self.views, self.count = {}, 0, [], [0, 0]
+        self.boss = None
         for p in self.players.values():
             self.fresh(p)
 
@@ -372,7 +374,7 @@ class Royale(Room):
         o = super().full()
         o["squad"] = self.squad
         o["b"] = {"ph": self.phase, "left": self.at - t, "loot": [pack(i) for i in self.items.values()], "open": sorted(self.opened), "al": self.count,
-                  "bus": self.bus_msg(t), "zn": self.zone_msg(t)}
+                  "bus": self.bus_msg(t), "zn": self.zone_msg(t), "v": self.boss and [self.boss.max, *self.boss.msg()]}
         return o
 
     def add(self, p, team=None):
@@ -443,6 +445,7 @@ class Royale(Room):
         for p in people:
             if p.brain:
                 p.brain.spawned()
+        self.boss = Voltar(self, self.data["boss"], self.diff, sum(1 for p in people if p.sock)) if self.data.get("boss") else None
         self.crowd = {}                                     # évite que tous les bots visent le même quartier
         for p in people:
             if p.brain:
@@ -451,7 +454,7 @@ class Royale(Room):
         self.count = self.alive()
         self.began, self.began_n = t, max(2, self.count[0])
         self.next_zone(t, first=True)
-        self.cast({"t": "go", "tm": [[p.id, p.team] for p in people], "loot": [pack(i) for i in self.items.values()], "bus": self.bus_msg(t), "zn": self.zone_msg(t), "al": self.count})
+        self.cast({"t": "go", "tm": [[p.id, p.team] for p in people], "loot": [pack(i) for i in self.items.values()], "bus": self.bus_msg(t), "zn": self.zone_msg(t), "al": self.count, "v": self.boss and [self.boss.max, *self.boss.msg()]})
         self.add_l.clear()
 
     def bus_msg(self, t):
@@ -657,12 +660,46 @@ class Royale(Room):
     def damage(self, v, by, dmg, w, head=False, src=None):
         if self.phase == "wait" or v.air == 1:
             return
+        if v is self.boss:
+            return self.wound(v, by, dmg, w, head)
         if v.using:
             v.using = None
             v.send({"t": "ux"})
         if by is not v and by.brain and v.brain and by.brain.lod < 2:      # entre bots, même rythme que les combats lointains
             dmg *= max(.2, min(1, self.pace(now())))
         super().damage(v, by, dmg, w, head, src)
+
+    def foe(self, i):
+        return self.boss if i == BOSS else super().foe(i)
+
+    def wound(self, v, by, dmg, w, head):
+        """Dégâts infligés au boss."""
+        t = now()
+        if not v.alive or self.state != "play":
+            return
+        dmg = min(v.hp, max(1, round(dmg)))
+        v.hp -= dmg
+        v.hurt(by, t)
+        by.send({"t": "hit", "id": BOSS, "d": dmg, "h": 1 if head else 0, "k": 0 if v.hp > 0 else 1})
+        if v.hp > 0:
+            return
+        v.alive, self.boss = False, None
+        by.score += 500
+        x, y, z = v.x, self.world.ground(v.x, v.z, v.y + 1), v.z
+        self.cast({"t": "vd", "id": by.id, "p": [round(x, 2), round(v.y, 2), round(z, 2)]})
+        for k in random.sample(["scar", "therm", "gl", "m249", "benelli"], 2):
+            self.drop(k, WEAPONS[k]["mag"], 3, x, y, z, -1, 2.2)
+            a = WEAPONS[k]["ammo"]
+            self.drop("a_" + a, AMMO[a][1] // 2, 0, x, y, z, -1, 2.4)
+        self.drop("kit", 2, 0, x, y, z, -1, 2.2)
+
+    def explode(self, x, y, z, by, w="frag"):
+        super().explode(x, y, z, by, w)
+        v = self.boss
+        if v and by is not v:
+            d = math.dist((x, y, z), (v.x, v.y + 1.4, v.z))
+            if d < 7.5:
+                self.wound(v, by, 190 * (1 - d / 7.5) ** .8, w, False)
 
     def pace(self, t):
         """Rythme des combats entre bots que personne ne voit : la manche dure sept à huit minutes."""
@@ -822,6 +859,11 @@ class Royale(Room):
                     p.out = max(0, p.out - 2)
             if self.state != "play":
                 return
+        v = self.boss
+        if v and self.tn % 2 == 0:
+            v.tick(t, dt * 2)
+            if self.boss:
+                self.near({"t": "vb", "n": round(t, 3), "p": v.msg()}, v.x, v.z, None, 210)
         self.tick_nades(dt)
         self.tick_shots(t, dt)
         if self.state == "play" and self.tn % 2 == 0:
@@ -901,6 +943,9 @@ class Royale(Room):
                     h = Brain.hit_player(q, p, d, lim)
                     if h:
                         lim, hit = h[0], (q, h[1])
+            h = self.boss and self.boss.hit(p, d, min(lim, L))
+            if h:
+                lim, hit = h[0], (self.boss, h[1])
             for i in range(3):
                 p[i] += d[i] * min(lim, L)
             if hit or lim < L - 1e-6 or t > s["end"]:
