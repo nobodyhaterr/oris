@@ -27,7 +27,7 @@ const app = window.app = {
   skinOf(w) { const s = this.S.skins?.[w]; return SKINS[s] ? s : ''; },
   card() { return this.pr.card(); },
   save() { try { localStorage.setItem('ldm', JSON.stringify(this.S)); } catch { /* navigation privée */ } },
-  spot(id) { return { qasr: [3.9, 1.55, 5.2, .62], terminal: [-21.6, 1.55, 3.4, -1.25], zone51: [-9.6, 1.55, 8.4, -.62], ile: [-7, 1.7, 40, .12] }[id]; },
+  spot(id) { const v = { qasr: [3.9, 1.55, 5.2, .62], terminal: [-21.6, 1.55, 3.4, -1.25], zone51: [-2.4, 1.55, 9.4, -.26], ile: [-7, 1.7, 40, .12] }[id], w = app.world; return w?.map.id === id && v ? SPOTS_OK[id] ||= safeSpot(w, v) : v; },
 };
 function load() { let s = {}; try { s = JSON.parse(localStorage.getItem('ldm')) || {}; } catch { /* rien d'enregistré */ }
   if (s.v !== 2) { delete s.quality; delete s.autoLevel; s.v = 2; }  /* nouvelle version : retour au réglage automatique */
@@ -98,6 +98,17 @@ app.toMenu = toMenu; app.resume = () => { app.audio.start(); app.input.lock(); }
 document.addEventListener('pointerlockchange', () => { if (app.state === 'game') { app.ui.pause(!app.input.locked); if (!app.input.locked) app.input.clear(); } });
 
 // ---- scène du menu ---------------------------------------------------------
+// Point de vue du menu : rien ne doit cacher le soldat, ni de loin ni dans l'onglet Opérateur. Sinon on tourne un peu la caméra, ou on la déplace.
+const SPOTS_OK = {};
+function safeSpot(w, v) {
+  const F = w.physics, seen = (c, p) => [.35, 1.0, 1.62].every(h => F.clear(c.x, c.y, c.z, p.x, p.y + h, p.z, .05));
+  for (const back of [0, -1.2, 1.2, -2.4]) for (const dy of [0, .25, -.25, .5, -.5, .8, -.8, 1.2, -1.2]) {
+    const yaw = v[3] + dy, f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), r = new THREE.Vector3(-f.z, 0, f.x), c = new THREE.Vector3(v[0], v[1] - .1, v[2]).addScaledVector(f, back); let ok = true;
+    for (const x of [.72, 0]) { const p = c.clone().addScaledVector(f, 3.7).addScaledVector(r, x); p.y = F.ground(p.x, p.z, v[1]); if (Math.abs(p.y - (v[1] - 1.55)) > .6 || !F.clear(p.x, p.y + .3, p.z, p.x, p.y + 1.85, p.z, .3) || !seen(c, p) || !seen(c.clone().addScaledVector(f, 1.35).addScaledVector(r, .26 * (x ? 1 : 0)).setY(p.y + 1.32), p)) { ok = false; break; } }
+    if (ok) return [c.x, v[1], c.z, yaw];
+  }
+  return v;
+}
 const menu = app.menu = { yaw: .5, tab: 'play', gunRot: 0 };
 app.refreshMenu = () => { const S = app.S; if (menu.sol) { menu.sol.setLook(S.look); menu.sol.setGun(S.lo.p, S.lo.po, S.lo.sup, S.lo.fin, app.skinOf(S.lo.p)); } menu.gkey = null; };
 function menuOff() { app.world?.moving(app.q.dyn); menu.sol?.dispose(); menu.sol = null; for (const q of menu.mates?.values() || []) q.sol.dispose(); menu.mates = new Map(); for (const e of document.querySelectorAll('#mates span')) e.remove(); if (menu.gun) { menu.gun.root.parent?.remove(menu.gun.root); menu.gun = null; menu.gkey = null; } if (menu.fill) { menu.fill.parent?.remove(menu.fill); menu.fill = null; } }
