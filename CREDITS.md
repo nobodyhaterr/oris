@@ -1,7 +1,7 @@
 # Crédits
 
 Tout ce qui n'est pas listé ici (code, modèles, animations, musiques) a été créé pour ORIS.
-Les éléments ci-dessous sont dans le domaine public (**CC0 1.0**) : leur usage et leur redistribution sont libres.
+Sauf mention contraire (soldats), les éléments ci-dessous sont dans le domaine public (**CC0 1.0**) : leur usage et leur redistribution sont libres.
 Ils ont été recoupés, égalisés et mélangés pour le jeu.
 
 ## Armes : `public/snd/near.mp3`, `far.mp3`, `mech.mp3`
