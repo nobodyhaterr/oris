@@ -1,30 +1,23 @@
 // Arme et bras à la première personne : visée, recul, rechargement, changement d'arme.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildGun, gunMaterials, reticleTexture, FINISHES } from './guns.js';
-import { handGeometry, reach, LOOK } from './soldier.js';
-import { camo } from './textures.js';
-import { lit, probe as light } from './light.js';
+import { reach, BONES, UNDER, ONMAG } from './soldier.js';
+import { arms, binds, suit } from './tenue.js';
+import { probe as light } from './light.js';
 import { flashTex } from './effects.js';
 
 const V3 = THREE.Vector3, P = Math.PI, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = v => (v = clamp(v), v * v * (3 - 2 * v)), seg = (t, a, b) => ease((t - a) / (b - a));
-const E = new THREE.Euler(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), M = new THREE.Matrix4(), YAX = new V3(0, 1, 0);
+const E = new THREE.Euler(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), M = new THREE.Matrix4(), YAX = new V3(0, 1, 0), XAX = new V3(1, 0, 0);
 
-function sleeve(r0, r1, L) { const p = []; for (let i = 0; i <= 22; i++) { const t = i / 22; p.push(new THREE.Vector2(r0 + (r1 - r0) * t + Math.sin(t * 24 + Math.sin(t * 9) * 2) * .0016 * (1 - t * .4), -L * t)); } const g = new THREE.LatheGeometry(p.reverse(), 22), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * .8, u.getY(i) * .7); return g; }
+// Place un os du bras (repos : pointe vers -y) entre deux points, `up` fixant le côté du pouce.
+function put(b, from, to, up, L) { const y = new V3().subVectors(from, to), d = y.length(); y.divideScalar(d); const x = new V3().crossVectors(y, up).normalize().negate(), z = new V3().crossVectors(x, y); b.position.copy(from); b.quaternion.setFromRotationMatrix(M.makeBasis(x, y, z)); b.scale.set(1, d / L, 1); }
 
 export class ViewModel {
   constructor() {
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(56, 1, .008, 12); this.scene.add(this.cam);
     this.probe = light(); this.root = new THREE.Group(); this.scene.add(this.root); this.gunPos = new THREE.Group(); this.root.add(this.gunPos);
     this.sun = new THREE.DirectionalLight('#fff', 1); this.scene.add(this.sun, this.sun.target); this.fl = new THREE.PointLight('#ffb765', 0, 2, 1.5); this.scene.add(this.fl);
-    this.cloth = lit(new THREE.MeshStandardMaterial({ roughness: .92 }), { uProbe: this.probe, grain: 'cloth', scale: 5 }); this.glove = lit(new THREE.MeshStandardMaterial({ roughness: .74, vertexColors: true }), { uProbe: this.probe, grain: 'cloth', scale: 9 });
-    this.arms = [1, -1].map(s => {
-      const u = new THREE.Mesh(sleeve(.062, .05, .3), this.cloth), f = new THREE.Mesh(sleeve(.05, .034, .245), this.cloth), l = [];
-      handGeometry((g, c, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const q = g.index ? g.toNonIndexed() : g.clone(); q.applyMatrix4(M.compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(E.set(rx, ry, rz)), new V3(sx, sy, sz))); for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k); q.tip = c === 'tip'; l.push(q); }, s, 'glove', 'tip');
-      const cuff = new THREE.CylinderGeometry(.036, .032, .05, 18).toNonIndexed(); cuff.rotateX(P / 2); cuff.translate(s * .03, -.008, .078); cuff.tip = false; l.push(cuff);
-      for (const q of l) q.setAttribute('color', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * 3).fill(q.tip ? .32 : 1), 3));
-      const h = new THREE.Mesh(mergeGeometries(l), this.glove); for (const m of [u, f, h]) { m.frustumCulled = false; this.root.add(m); } return { s, u, f, h };
-    });
+    this.bones = BONES.map(() => { const b = new THREE.Bone(); this.root.add(b); return b; }); this.arms = [1, -1].map(s => { const k = s > 0 ? 5 : 8; return { s, u: this.bones[k], f: this.bones[k + 1], h: this.bones[k + 2] }; });
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: flashTex(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 2.5, 1.9) })); this.flash.visible = false; this.gunPos.add(this.flash);
     this.ret = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); this.ret.renderOrder = 20; this.gunPos.add(this.ret);
     this.ads = 0; this.kz = this.kx = this.ky = this.vkz = this.vkx = 0; this.sx = this.sy = 0; this.sp = 0; this.bob = 0; this.eq = 0; this.bolt = 0; this.t = 0; this.land = 0; this.slide = 0; this.guns = new Map(); this.mg = {}; this.muzzle = new V3(); this.throwT = 9; this.stab = 9; this.cycle = 9;
@@ -33,7 +26,11 @@ export class ViewModel {
   attach(world) {                                                       // reprend la lumière de la map
     const k = world.sky; this.world = world; this.scene.environment = world.env; this.scene.environmentIntensity = 1.1; this.sun.color.set(k.sunCol); this.sunPow = k.sunPow; this.sun.position.copy(world.sunDir);
   }
-  setLook(l) { this.cloth.map = camo(l.camo); this.cloth.needsUpdate = true; this.glove.color.set(LOOK.gear[l.gear % 5][1]).multiplyScalar(.62); }
+  // Mêmes bras que le soldat vu de l'extérieur.
+  setLook(l, cheap = this.low) {
+    this.look = l; if (!this.mat || cheap !== this.low) { this.mat?.dispose(); this.mat = suit(this.probe, cheap); this.low = cheap; if (this.skin) this.skin.material = this.mat; } this.mat.dress(l); const g = arms(l); if (this.skin) { this.skin.geometry = g; return; }
+    this.skin = new THREE.SkinnedMesh(g, this.mat); this.skin.frustumCulled = false; this.skin.boundingSphere = new THREE.Sphere(new V3(), 9); this.root.add(this.skin); this.root.updateMatrixWorld(true); this.skin.bind(new THREE.Skeleton(this.bones, binds(BONES.map(b => b.slice(2)))), new THREE.Matrix4()); 
+  }
 
   setGun(id, optic, sup, fin, ret, retColor) {
     const k = [id, optic, sup, fin].join('|');
@@ -70,7 +67,7 @@ export class ViewModel {
     if (g.bolt && !I.boltAction) g.bolt.position.z = boltZ;
 
     // rechargement : la main gauche retire puis remet le chargeur
-    let lhRot = I.bow ? [.2, -.15, 0] : pistol ? [.3, -.55, 0] : [P / 2 + .15, 0, 1.35], magOff = 0, hand = 0;
+    let lhRot = I.bow ? [.2, -.15, 0] : pistol ? [.3, -.55, 0] : null, magOff = 0, hand = 0;
     if (R && g.mag) {
       if (R.shell) { const k = r, q = seg(k, 0, .35), b = seg(k, .72, 1); hold.lerp(new V3(-.02, -.12, -.08), q * (1 - b)); const u = seg(k, .35, .7) * (1 - b); hold.lerp(new V3(0, -.03, -.09), u); hand = q * (1 - b); }
       else { const out = seg(r, .17, .33), inn = seg(r, .46, .64), grab = seg(r, .02, .17) * (1 - seg(r, .68, .82)); magOff = out * (1 - inn); const m = new V3(0, I.magAt[1] - (pistol ? .02 : .05), -I.magAt[0]); hand = grab; hold.lerp(m, grab); hold.y -= magOff * .3; hold.x -= magOff * .1; hold.z += magOff * .06; g.mag.position.set(-magOff * .1, -magOff * .3, magOff * .06); g.mag.rotation.set(magOff * .3, 0, magOff * .4); if (R.empty && !I.boltAction) { const c = seg(r, .82, .88) * (1 - seg(r, .92, .97)); if (g.bolt) g.bolt.position.z = c * .045; rot.x += c * .06; hold.lerp(new V3(-.02, .06, .02), seg(r, .74, .84) * (1 - seg(r, .92, 1)) * (pistol ? 1 : .8)); } if (r > .6 && r < .72) rot.x += Math.sin((r - .6) / .12 * P) * .05; }
@@ -83,10 +80,10 @@ export class ViewModel {
     for (const a of this.arms) {
       const s = a.s, left = s < 0, hq = Q2; let p;
       if (!left) { p = new V3(0, I.knife ? 0 : -.042, I.knife ? 0 : .012); hq.setFromEuler(E.set(I.knife ? P / 2 : .28, .12, 0, 'XYZ')); if (trig) { p.lerp(trig.p, trig.k); } }
-      else { p = hold; if (I.knife || I.item && !pistol && !(thr > 0)) { a.h.visible = a.f.visible = a.u.visible = false; continue; } hq.setFromEuler(E.set(lhRot[0] * (1 - hand * .75), lhRot[1], 0, 'YXZ')); hq.multiply(Q1.setFromAxisAngle(YAX, lhRot[2] * (1 - hand * .6))); }
-      a.h.visible = a.f.visible = a.u.visible = true; const wp = p.clone().applyQuaternion(gp.quaternion).add(gp.position); if (left && thr > 0) { const c = clamp(this.throwT / .7), z = seg(c, .3, .55); wp.lerp(new V3(-.17 + z * .08, .02 + Math.sin(c * P) * .07 - z * .05, -.24 - z * .22), Math.min(1, thr * 1.4)); } const wq = hq.clone().premultiply(gp.quaternion); a.h.position.copy(wp); a.h.quaternion.copy(wq);
-      const wr = new V3(s * .03, -.008, .085).applyQuaternion(wq).add(wp), sh = new V3(s * .19, -.27 - this.sp * .02, .12), el = new V3(), pole = new V3(s * .7, -1, .15), end = reach(sh, wr, pole, .31, .285, el).clone();
-      const put = (m, from, to) => { m.position.copy(from); m.quaternion.setFromUnitVectors(new V3(0, -1, 0), to.clone().sub(from).normalize()); }; put(a.u, sh, el); put(a.f, el, wr); a.f.scale.y = el.distanceTo(wr) / .245;
+      else { p = hold; if (I.knife || I.item && !pistol && !(thr > 0)) { for (const b of [a.u, a.f, a.h]) { b.position.set(0, -9, 0); b.scale.setScalar(1e-5); } continue; } if (lhRot) hq.setFromEuler(E.set(lhRot[0], lhRot[1], 0, 'YXZ')); else hq.copy(UNDER); hq.slerp(ONMAG, hand); }
+      const wp = p.clone().applyQuaternion(gp.quaternion).add(gp.position); if (left && thr > 0) { const c = clamp(this.throwT / .7), z = seg(c, .3, .55); wp.lerp(new V3(-.17 + z * .08, .02 + Math.sin(c * P) * .07 - z * .05, -.24 - z * .22), Math.min(1, thr * 1.4)); } const wq = hq.clone().premultiply(gp.quaternion);
+      const wr = new V3(s * .03, -.008, .066).applyQuaternion(wq).add(wp), sh = new V3(s * .19, -.27 - this.sp * .02, .12), el = new V3(), pole = new V3(s * .7, -1, .15), end = reach(sh, wr, pole, .31, .285, el).clone(), up = new V3(0, 1, 0).applyQuaternion(wq);
+      a.h.position.copy(wr); a.h.quaternion.copy(wq).multiply(Q1.setFromAxisAngle(XAX, P / 2)); a.h.scale.setScalar(1); put(a.u, sh, el, up, .28); put(a.f, el, wr, up, .26);
     }
 
     // lumière

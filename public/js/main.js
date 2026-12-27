@@ -8,6 +8,7 @@ import { Input } from './player.js';
 import { ViewModel } from './viewmodel.js';
 import { Audio } from './audio.js';
 import { Soldier, DEFAULT_LOOK, prepare } from './soldier.js';
+import { loadKit } from './tenue.js';
 import { buildGun, gunMaterials } from './guns.js';
 import { UI } from './ui.js';
 import { DANCES } from './dances.js';
@@ -35,7 +36,7 @@ const post = app.post = new Post(R); let scale = 1;
 app.level = () => app.S.quality === 'auto' ? app.S.autoLevel || (app.S.autoLevel = pickLevel(app.gpu)) : QUALITY[app.S.quality] ? app.S.quality : 'medium';
 app.applyQuality = () => { app.lv = app.level(); app.q = QUALITY[app.lv]; R.shadowMap.enabled = app.q.shadow > 0; R.shadowMap.type = app.q.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap; scale = 1; tune.reset(); resize(); };
 // Change de niveau sans recharger la map.
-app.restyle = () => { app.applyQuality(); const w = app.world; if (!w || w.lv === app.lv) return; w.lv = app.lv; w.restyle(app.q).then(() => { if (app.state === 'menu' && w === app.world) w.moving(true); }); app.game.restyle(); };
+app.restyle = async () => { app.applyQuality(); const w = app.world; if (!w || w.lv === app.lv) return; w.lv = app.lv; await loadKit(R, app.q); app.vm.low = !app.q.cheap; app.vm.setLook(app.S.look, !!app.q.cheap); menu.sol?.cheap(!!app.q.cheap); w.restyle(app.q).then(() => { if (app.state === 'menu' && w === app.world) w.moving(true); }); app.game.restyle(); };
 function resize() {
   const w = innerWidth, h = innerHeight, q = app.q, pr = Math.min(devicePixelRatio || 1, q.pr, Math.sqrt(q.px / Math.max(1, w * h))) * scale; R.setPixelRatio(pr); R.setSize(w, h, false); app.cam.aspect = w / h; app.cam.updateProjectionMatrix(); app.vm.cam.aspect = w / h; app.vm.cam.updateProjectionMatrix();
   const s = R.getDrawingBufferSize(new THREE.Vector2()); if (q.samples) post.setup(s.x, s.y, q); else post.free();
@@ -131,6 +132,6 @@ function icons() {
   sol.dispose(); rd.dispose(); R.setRenderTarget(null); rt.dispose(); R.toneMapping = tm; app.icons = out;
 }
 
-app.boot = async () => { app.applyQuality(); icons(); await setWorld('qasr', 'Préparation du terrain'); app.state = 'menu'; app.ui.show('menu'); requestAnimationFrame(frame); };
+app.boot = async () => { app.applyQuality(); const kit = loadKit(R, app.q); await setWorld('qasr', 'Préparation du terrain'); await kit; app.vm.low = !!app.q.cheap; icons(); app.state = 'menu'; app.ui.show('menu'); requestAnimationFrame(frame); };
 app.rebuild = async () => { app.restyle(); };
 connect();
