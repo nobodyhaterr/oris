@@ -8,6 +8,8 @@ import { probe as light } from './light.js';
 import { flashTex } from './effects.js';
 
 const V3 = THREE.Vector3, P = Math.PI, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = v => (v = clamp(v), v * v * (3 - 2 * v)), seg = (t, a, b) => ease((t - a) / (b - a));
+const LREST = new THREE.Vector3(-.22, -.42, -.12);                 // main gauche au repos, sous le champ
+const back = v => (v = clamp(v) - 1, 1 + 2.1 * v * v * v + 1.1 * v * v);                // arrive avec un petit dépassement, puis se pose
 const E = new THREE.Euler(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), M = new THREE.Matrix4(), YAX = new V3(0, 1, 0), XAX = new V3(1, 0, 0);
 
 // Place un os du bras (repos : pointe vers -y) entre deux points, `up` fixant le côté du pouce.
@@ -45,25 +47,36 @@ export class ViewModel {
 
   update(dt, o) {
     this.t += dt; const g = this.gun; if (!g) return; const I = g.info, lerp = (n, v, s) => { this[n] += (v - this[n]) * Math.min(1, dt * s); };
-    this.eq = Math.min(1, this.eq + dt * 3.4); this.ads += clamp((o.ads ? 1 : 0) - this.ads, -dt / o.adsTime, dt / o.adsTime); lerp('sp', o.sprint ? 1 : 0, 9); lerp('slide', o.slide ? 1 : 0, 10); lerp('sx', clamp(-o.dx * .0011, -.06, .06), 11); lerp('sy', clamp(-o.dy * .0011, -.06, .06), 11); lerp('land', 0, 9);
+    this.eq = Math.min(1, this.eq + dt * 2.7); this.ads += clamp((o.ads ? 1 : 0) - this.ads, -dt / o.adsTime, dt / o.adsTime); lerp('sp', o.sprint ? 1 : 0, 9); lerp('slide', o.slide ? 1 : 0, 10); lerp('sx', clamp(-o.dx * .0011, -.06, .06), 11); lerp('sy', clamp(-o.dy * .0011, -.06, .06), 11); lerp('land', 0, 9);
     this.vkz += (-this.kz * 420 - this.vkz * 26) * dt; this.kz += this.vkz * dt; this.vkx += (-this.kx * 330 - this.vkx * 24) * dt; this.kx += this.vkx * dt; this.ky *= Math.exp(-dt * 14); this.bolt *= Math.exp(-dt * 24); this.cycle += dt; this.throwT += dt; this.stab += dt; this.pulse.value *= Math.exp(-dt * 6); this.jolt *= Math.exp(-dt * 8); this.deb += dt; if (this.insp && ((this.insp += dt) > 4.2 || o.ads || o.sprint || this.throwT < .5)) this.insp = 0; this.ins = (this.ins || 0) + ((this.insp ? 1 : 0) - (this.ins || 0)) * Math.min(1, dt * 7);
     const A = ease(this.ads), h = 1 - A, sp = o.speed; this.bob += dt * (o.ground ? sp : 0) * 1.72; const amp = Math.min(1, sp / 5) * (.12 + h * .88) * (o.ground ? 1 : .2), bx = Math.sin(this.bob) * .0085 * amp, by = -Math.abs(Math.cos(this.bob)) * .009 * amp, br = Math.sin(this.t * 1.3) * .0011 * (.25 + h);
-    const eq = 1 - ease(this.eq), R = this.reload; let r = 0, off = new V3(), rot = new V3();
+    const eq = 1 - back(this.eq), R = this.reload; let r = 0, off = new V3(), rot = new V3();
     if (R) { R.t += dt; if (R.t >= R.d) this.reload = null; r = clamp(R.t / R.d); }
 
     const pistol = I.pistol, hip = I.knife ? [.125, -.118, -.31] : I.item && !pistol ? [.12, -.12, -.36] : I.bow ? [.07, -.1, -.2] : pistol ? [.1, -.125, -.38]  : I.sight && I.sight[0] - .2 > .1 || I.boltAction ? [.118, -.158, -.300] : [.104, -.150, -.245], az = pistol ? -.36 : g.id === 'ak47' ? -.115 : I.sight ? I.sight[0] - .2 : -.17; const fv = 56 - 11 * A; if (Math.abs(this.cam.fov - fv) > .05) { this.cam.fov = fv; this.cam.updateProjectionMatrix(); }
     const tilt = R ? Math.sin(clamp(r / .82) * P) ** .7 : 0, thr = this.throwT < .7 ? Math.sin(this.throwT / .7 * P) : 0, S = this.sp * h * (1 - tilt);
     off.set(hip[0] * h + bx + this.sx * .35 * h, hip[1] * h - I.eye * A + by + br + this.sy * .3 * h, hip[2] * h + az * A);
-    off.y -= eq * .22 + this.land * .05 + thr * .1; off.z += this.kz * (h * .6 + .4);
-    rot.set(this.kx * (h * .7 + .3) + this.sy * .8 * (h + .12) - eq * .7 - thr * .3, this.sx * 1.1 * (h + .12) + this.ky * h + .02 * h, this.sx * -.9 * h - bx * 1.6);
+    off.y -= eq * (I.knife ? .16 : .19) + this.land * .05 + thr * .1; off.x += eq * .045; off.z += eq * .05; off.z += this.kz * (h * .6 + .4);
+    rot.set(Math.cos(this.bob * 2) * .007 * amp * h + this.kx * (h * .7 + .3) + this.sy * .8 * (h + .12) - eq * (I.knife ? .35 : .6) - thr * .3, this.sx * 1.1 * (h + .12) + this.ky * h + .02 * h - eq * .22, this.sx * -.9 * h - bx * 1.6 + Math.sin(this.bob) * .014 * amp * h + eq * (I.knife ? .7 : .5));
     if (I.bow) { off.x += .052 * A; rot.z -= .30 * A; }                 // l'arc se penche : la cible reste dégagée
     off.x += S * (pistol ? -.02 : -.05); off.y -= S * (pistol ? .05 : .035); off.z += S * .04; rot.x += S * (pistol ? .5 : -.22); rot.y += S * (pistol ? .1 : .82); rot.z += S * (pistol ? 0 : .3) + this.slide * .35 * h; rot.z += (o.lean || 0) * -.1;
     if (R) { off.x -= tilt * (pistol ? .035 : .02); off.y += tilt * (pistol ? .05 : .045); off.z -= tilt * .03; rot.x += tilt * (pistol ? .34 : .42); rot.z -= tilt * (R.shell ? -.35 : .40); rot.y += tilt * (R.shell ? .16 : .30); }
-    if (this.ins > .002) {                                              // présentation : un flanc, l'autre, puis retour
-      const n = this.ins, t = this.insp || 4.2, a = seg(t, 0, .7) * (1 - seg(t, 1.7, 2.3)), b = seg(t, 1.8, 2.5) * (1 - seg(t, 3.5, 4.1)), L = (I.muzzle[0] - I.stock) / 2; rot.y += n * (a * 1.15 - b * 1.0); rot.z += n * (a * -.35 + b * .5 + Math.sin(t * 2.2) * .05); rot.x += n * (a * .12 + b * .22); off.x += n * (a * (.02 + L * .5) - b * (.05 + L * .55)); off.y += n * (.05 + .015 * Math.sin(t * 3)); off.z -= n * (.09 + (a + b) * L * .3);
+    // Inspection (Y), 4,2 s. Arme : flanc gauche, puis flanc droit et dessus, l'arme poussée devant pour que la crosse reste loin.
+    let twirl = 0, rel = 0;
+    if (this.ins > .002 && !I.knife) {
+      const n = this.ins, t = this.insp || 4.2, L = Math.max(.12, (I.muzzle[0] - I.stock) / 2), a = seg(t, .05, .75) * (1 - seg(t, 1.75, 2.45)), b = seg(t, 1.85, 2.6) * (1 - seg(t, 3.45, 4.15)), w = Math.sin(t * 1.9) * .025, k = pistol ? .7 : 1;
+      rot.y += n * (a * .92 * k - b * (pistol ? .95 : .88)); rot.z += n * (a * -.28 + b * .22 + w); rot.x += n * (a * .08 + b * .06 + Math.sin(t * 1.3) * .015);
+      off.x += n * (a * -.055 + b * (pistol ? -.01 : .01)); off.y += n * (a * .035 + b * .04 + Math.sin(t * 2.4) * .004); off.z -= n * (a * (.05 + L * (pistol ? .2 : .32)) + b * (pistol ? .06 + L * .3 : .12 + L * .62));
+      rel = n * seg(t, 1.8, 2.3) * (1 - seg(t, 3.4, 3.9));             // la main gauche lâche la garde pendant que l'arme montre son flanc droit
     }
-    if (this.deb < .62) { const v = 1 - ease(this.deb / .62); if (pistol || I.knife) rot.x -= v * v * P * 2; else { rot.z += v * v * P * (this.fam.r > 2 ? 2 : 1) * .5; rot.y += v * .7; off.x -= v * .05; } }      // sortie d'arme des skins
-    if (I.knife) { rot.x += 1.16; rot.y += 1.02; if (this.stab < .5) { const t = this.stab / .5, a = seg(t, 0, .2) * (1 - seg(t, .2, .4)), k = seg(t, .16, .44) * (1 - seg(t, .56, 1)); off.x += a * .06 - k * .17; off.y += a * .05 + k * .02; off.z += a * .03 - k * .11; rot.x += a * .2 - k * .92; rot.y += a * -.5 + k * .42; rot.z += k * -.35; } }
+    if (I.knife && this.ins > .002) {
+      const n = this.ins, t = this.insp || 4.2, a = seg(t, .05, .65), c = seg(t, 2.45, 3.05) * (1 - seg(t, 3.5, 4.15)), K = [.12 + c * .32, 1.48 - c * .22, 0], O = [.025, -.08 + c * .015, -.32 - c * .02];
+      twirl = (P * 2 * ease(clamp((t - 1.35) / .85)) + c * P / 2) * a;               // la lame tourne entre les doigts, la main ne bouge pas
+      const m = n * a; rot.x = rot.x * (1 - m) + (K[0] + 1.16 * 0) * m; rot.y = rot.y * (1 - m) + K[1] * m; rot.z = rot.z * (1 - m) + K[2] * m; off.x = off.x * (1 - m) + O[0] * m; off.y = off.y * (1 - m) + (O[1] + Math.sin(t * 2.2) * .004) * m; off.z = off.z * (1 - m) + O[2] * m;
+      rot.x += (1 - m) * 1.16; rot.y += (1 - m) * 1.02;
+    }
+    if (I.knife && this.ins <= .002) { rot.x += 1.16; rot.y += 1.02; if (this.stab < .5) { const t = this.stab / .5, a = seg(t, 0, .2) * (1 - seg(t, .2, .4)), k = seg(t, .16, .44) * (1 - seg(t, .56, 1)); off.x += a * .06 - k * .17; off.y += a * .05 + k * .02; off.z += a * .03 - k * .11; rot.x += a * .2 - k * .92; rot.y += a * -.5 + k * .42; rot.z += k * -.35; } }
+    if (I.knife) g.root.rotation.z = twirl;
 
     // culasse, pompe, verrou
     let hold = new V3(0, I.lh[1], -I.lh[0]), trig = null, boltZ = 0;
@@ -91,12 +104,12 @@ export class ViewModel {
         p = new V3(0, knife || held ? 0 : -.044, knife || held ? 0 : .013); hq.setFromEuler(E.set(knife ? -1.1 : held ? -.2 : .26, .10, 0, 'XYZ')); if (knife) { name = 'poing'; w = [.030, .004, .078]; } else if (held) name = 'grip'; else if (I.bow) name = 'grip'; else if (this.ready > 0) name = 'tir';
         if (trig) { p.lerp(trig.p, trig.k); to = 'charg'; tk = trig.k; }
       } else {
-        p = hold; const off2 = (knife || held) && !(thr > 0); H.show(a, !off2); if (off2) continue;
+        p = hold; const off2 = (knife || held) && !(thr > 0) || rel > .7; H.show(a, !off2); if (off2) continue;
         if (I.bow) { hq.setFromEuler(E.set(.2, -.15, 0, 'YXZ')); name = 'grip'; } else if (pistol) { hq.setFromEuler(E.set(.22, -.62, 0, 'YXZ')); name = 'appui'; w = [.046, -.012, .082]; } else { hq.copy(UNDER); name = 'garde'; w = [.018, -.004, .066]; }
         if (hand > 0) { hq.slerp(LQ.copy(ONMAG), hand); w = w.map((v, i) => v + ([.026, .0, .074][i] - v) * hand); to = 'charg'; tk = hand; } if (open > 0) { to = 'open'; tk = open; } if (thr > 0) { to = this.throwT < .26 ? 'poing' : 'open'; tk = 1; }
       }
       H.pose(a, name, kf, to, tk);
-      const wp = p.clone().applyQuaternion(gp.quaternion).add(gp.position); if (left && open > 0) wp.addScaledVector(LW.set(-.075, .035, .02), Math.sin(open * P * .5) * free); if (left && thr > 0) { const c = clamp(this.throwT / .7), z = seg(c, .3, .55); wp.lerp(new V3(-.17 + z * .08, .02 + Math.sin(c * P) * .07 - z * .05, -.24 - z * .22), Math.min(1, thr * 1.4)); } const wq = hq.clone().premultiply(gp.quaternion);
+      const wp = p.clone().applyQuaternion(gp.quaternion).add(gp.position); if (left && open > 0) wp.addScaledVector(LW.set(-.075, .035, .02), Math.sin(open * P * .5) * free); if (left && rel > 0) wp.lerp(LREST, ease(rel / .7)); if (left && thr > 0) { const c = clamp(this.throwT / .7), z = seg(c, .3, .55); wp.lerp(new V3(-.17 + z * .08, .02 + Math.sin(c * P) * .07 - z * .05, -.24 - z * .22), Math.min(1, thr * 1.4)); } const wq = hq.clone().premultiply(gp.quaternion);
       const wr = new V3(s * w[0], w[1], w[2]).applyQuaternion(wq).add(wp), sh = new V3(s * .21, -.30 - this.sp * .02, .10), el = new V3(), pole = new V3(s * .8, -1, .1), end = reach(sh, wr, pole, .32, .29, el).clone(), up = new V3(0, 1, 0).applyQuaternion(wq);
       a.h.position.copy(wr); a.h.quaternion.copy(wq); put(a.u, sh, el, up, .28); put(a.f, el, wr, up, .26);
     }
