@@ -80,7 +80,7 @@ async function setWorld(id, label) { if (app.world?.map.id === id && app.world.l
 let entering = 0;
 async function enter(room, you) {
   const turn = ++entering;
-  app.game.leave(); app.state = 'loading'; const mp = app.maps.find(m => m.id === room.map); poster(mp.id, mp.name, app.modes[room.mode]); app.ui.loading('Chargement', 0); app.ui.show('load'); waiting.length = 0; menuOff(); if (app.world?.map.id === room.map && room.mode !== 'br') { app.world.dispose(); app.world = null; }       // map neuve : pas d'anciens impacts
+  app.game.leave(); app.state = 'loading'; const mp = app.maps.find(m => m.id === room.map); poster(mp.id); app.ui.loading('Chargement', 0); app.ui.show('load'); waiting.length = 0; menuOff(); if (app.world?.map.id === room.map && room.mode !== 'br') { app.world.dispose(); app.world = null; }       // map neuve : pas d'anciens impacts
   try { await setWorld(room.map, 'Préparation du terrain'); app.ui.loading('Équipement des joueurs', 1); for (const p of room.players) if (p.id !== you) { prepare(p.look, p.lo); await new Promise(r => setTimeout(r)); if (turn !== entering) return; } } catch (e) { console.error(e); if (turn !== entering) return; app.ui.toast("La map n'a pas pu se charger."); return toMenu(); }
   if (turn !== entering) return;                                       // parti ou passé à une autre map entre-temps
   app.game.enter(room, you, app.world); app.state = 'game'; app.audio.ambience(app.world.map.sky); app.input.on = true; app.input.clear(); app.ui.show('hud'); for (const m of waiting.splice(0)) app.game.on(m); app.input.lock(); app.ui.pause(!app.input.locked);
