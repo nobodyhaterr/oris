@@ -65,7 +65,7 @@ void main(){
 
   render(world, cam, vm, exposure, t) {
     const R = this.R, S = world.sky, M = this.main, q = this.lv, u = this.ao.uniforms; R.setRenderTarget(M); R.clear(); R.render(world.scene, cam);
-    if (q.ao) {
+    if (q.ao && world.sun) {
       const s = world.sun.shadow, x = this.a.width, y = this.a.height; u.tD.value = M.depthTexture; u.px.value.set(1 / x, 1 / y); u.nf.value.set(cam.near, cam.far); u.pr.value.set(cam.projectionMatrixInverse.elements[0], cam.projectionMatrixInverse.elements[5], 0, 0); u.inv.value.copy(cam.matrixWorld); u.cam.value.setFromMatrixPosition(cam.matrixWorld); u.sun.value.copy(world.sunDir); u.sm.value.copy(s.matrix); u.tS.value = s.map?.texture || null; u.dens.value = s.map ? S.rays ?? .0045 : 0;
       this.pass(this.ao, this.a); for (const [d, a, b] of [[[1.3 / x, 0], this.a, this.b2], [[0, 1.3 / y], this.b2, this.a]]) { this.blur.uniforms.t.value = a.texture; this.blur.uniforms.d.value.set(...d); this.pass(this.blur, b); }
       this.mix.uniforms.t.value = this.a.texture; this.mix.uniforms.c.value.set(world.sun.color.r, world.sun.color.g, world.sun.color.b).multiplyScalar(S.sunPow / Math.PI); this.pass(this.mix, M);

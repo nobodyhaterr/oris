@@ -111,12 +111,13 @@ class Socket:
 #  Joueurs
 # ==========================================================================
 FAMILIES = "pixel marbre bonbon carbone relief damas kintsugi givre arcade magma foudre abysse nebuleuse dragon seraphin".split()
+BANNERS = "encre dune docks treillis relief soleil neon vague ecaille or lave galaxie damier bonbon radar".split()
 SKIN = "(%s)(\\.[1-3])?" % "|".join(FAMILIES)
 
 
 def bot_card(b, r=random):
     """Skins et niveau d'un bot : le plus souvent rien, parfois une belle collection."""
-    b.card = {"lv": r.randint(1, 48), "rk": r.choices(range(12), [6, 6, 6, 5, 5, 4, 4, 3, 2, 1, .6, .3])[0], "ti": ""}
+    b.card = {"lv": r.randint(1, 48), "rk": r.choices(range(12), [6, 6, 6, 5, 5, 4, 4, 3, 2, 1, .6, .3])[0], "ti": "", "ba": r.choice(BANNERS)}
     if r.random() < .55:
         f = r.choice(FAMILIES) + r.choice(["", ".1", ".2", ".3"])
         b.sk = {w: f for w in WEAPONS}
@@ -131,7 +132,7 @@ class Player:
         self.id = Player.n
         self.name, self.sock = name, sock
         self.look, self.room, self.brain = {}, None, None
-        self.sk, self.card = {}, {"lv": 1, "rk": 0, "ti": ""}       # skins par arme ; carte de joueur (niveau, rang, titre)
+        self.sk, self.card = {}, {"lv": 1, "rk": 0, "ti": "", "ba": ""}       # skins par arme ; carte de joueur (niveau, rang, titre)
         self.lo = {"p": "m4", "po": "reddot", "s": "glock", "so": "iron", "g": "frag", "sup": 0, "fin": 0}
         self.team = 0
         self.x = self.y = self.z = self.yaw = self.pitch = 0.0
@@ -185,7 +186,7 @@ class Player:
         if isinstance(sk, dict):
             self.sk = {w: v for w, v in list(sk.items())[:24] if w in WEAPONS and isinstance(v, str) and re.fullmatch(SKIN, v)}
         if isinstance(d, dict):
-            self.card = {"lv": int(num(d.get("lv"), 1, 999, 1)), "rk": int(num(d.get("rk"), 0, 11)), "ti": clean(d.get("ti", ""), 24)}
+            self.card = {"lv": int(num(d.get("lv"), 1, 999, 1)), "rk": int(num(d.get("rk"), 0, 11)), "ti": clean(d.get("ti", ""), 24), "ba": re.sub(r"[^a-z]", "", str(d.get("ba", "")))[:12]}
 
     def set_look(self, d):
         if isinstance(d, dict):

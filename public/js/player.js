@@ -65,7 +65,9 @@ export class Body {
     }
     const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), l = Math.hypot(f, s) || 1, wx = (-sn * f + cs * s) / l, wz = (-cs * f - sn * s) / l, moving = f || s;
     const wantC = K('KeyC') || K('ControlLeft'), hspd = Math.hypot(v.x, v.z); this.slideCd -= dt;
-    this.sprint = moving && f > 0 && K('ShiftLeft') && !o.wet && !wantC && !o.ads && !o.busy && this.slide <= 0;
+    // Endurance : une dizaine de secondes de sprint, vite récupérée.
+    if (this.sprint) { this.souffle = Math.max(0, (this.souffle ?? 1) - dt / (this.endur || 10)); this.repos = .5; if (this.souffle <= 0) this.tired = true; } else if ((this.repos -= dt) <= 0 || !(this.repos > 0)) { this.souffle = Math.min(1, (this.souffle ?? 1) + dt / 3.5); if (this.souffle > .3) this.tired = false; }
+    this.sprint = !this.tired && moving && f > 0 && K('ShiftLeft') && !o.wet && !wantC && !o.ads && !o.busy && this.slide <= 0;
     // glissade : un appui sur C en courant suffit ; C pressé en l'air la déclenche à l'atterrissage
     if (inp.hit.has('KeyC')) this.slideAsk = this.ground ? .12 : 1.2; else if (this.slideAsk > 0 && (this.slideAsk -= dt) < 0 || !this.ground && !K('KeyC')) this.slideAsk = 0;
     if (this.slideAsk > 0 && this.ground && f > 0 && hspd > 4.6 && this.slide <= 0 && this.slideCd < 0) { this.slide = 1; this.slideAsk = 0; this.slideCd = 1.5; const k = (Math.max(6.4, hspd) + 2.3) / hspd; v.x *= k; v.z *= k; o.onSlide?.(); }

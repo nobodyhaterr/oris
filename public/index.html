@@ -23,32 +23,35 @@
 <div id="menu" hidden>
   <header>
     <h1><img class="word" src="logo.svg" alt="ORIS"></h1>
-    <nav><button data-tab="play">Jouer</button><button data-tab="arms">Arsenal</button><button data-tab="look">Opérateur</button><button data-tab="set">Réglages</button><button data-tab="help">Commandes</button></nav>
-    <button id="tune" class="tune" hidden aria-label="Musique du menu"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/><path class="off" d="M3 3l18 18" stroke="currentColor" stroke-width="2"/></svg></button>
-    <label for="name"><span>Indicatif</span><input id="name" maxlength="16" placeholder="Recrue" autocomplete="off" spellcheck="false"></label>
+    <nav><button data-tab="play">Jouer</button><button data-tab="arms">Arsenal</button><button data-tab="look">Opérateur</button><button data-tab="pass">Pass</button><button data-tab="shop">Boutique</button></nav>
+    <div id="moi"><span class="or" title="Pièces"></span><span class="rg"></span><label for="name"><span class="nv">Niveau <b>1</b><i></i></span><input id="name" maxlength="16" placeholder="Recrue" autocomplete="off" spellcheck="false" aria-label="Ton pseudo"></label></div>
+    <div class="outils"><button data-tab="set" title="Réglages" aria-label="Réglages"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.4"/><circle cx="8" cy="17" r="2.4"/></svg></button><button data-tab="help" title="Commandes" aria-label="Commandes"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="6" width="19" height="12" rx="1.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg></button>
+    <button id="tune" class="tune" hidden aria-label="Musique du menu"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="16.5" cy="16" r="2.5" fill="currentColor"/><path class="off" d="M3 3l18 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
   </header>
-  <main id="panel"></main>
+  <main id="panel"></main><aside id="fiche"></aside>
   <footer><span>Pour jouer à plusieurs, tes amis ouvrent</span><div id="urls"></div></footer>
 </div>
+
+<div id="caisson" hidden tabindex="-1"></div>
 
 <div id="hud" hidden>
   <div id="vig"></div><div id="blood"></div>
   <div id="scope" hidden><canvas></canvas></div>
   <div id="marks"></div><div id="dirs"></div>
   <div id="cross" class="cross"></div><svg id="hitm" viewBox="0 0 40 40"><path d="M6 6l9 9M34 6l-9 9M6 34l9-9M34 34l-9-9"/></svg>
-  <div id="target"></div><div id="pts"></div><div id="ann"></div><div id="hint"></div><div id="rbar" hidden><i></i></div>
-  <canvas id="map" width="230" height="230"></canvas>
+  <div id="ace"></div><div id="target"></div><div id="pts"></div><div id="ann"></div><div id="hint"></div><div id="rbar" hidden><i></i></div>
+  <canvas id="map" width="230" height="230"></canvas><div id="kda"></div>
   <div id="top"><div class="sd a"><b id="sa">0</b><i><u id="ba"></u></i></div><div id="mid"><span id="clock">0:00</span><div id="zones"></div></div><div class="sd b"><b id="sb">0</b><i><u id="bb"></u></i></div></div>
   <div id="feed"></div>
   <div id="chat"><div id="log"></div><input id="say" maxlength="120" placeholder="Message, puis Entrée" autocomplete="off"></div>
-  <div id="hp"><b>100</b><span><i></i></span></div>
-  <div id="ammo"><img id="wicon" alt=""><div><strong id="wname"></strong><small id="nades"></small></div><p><b>30</b><span>150</span></p></div>
+  <div id="hp"><b>100</b><div><span><i></i></span><span id="souffle"><i></i></span></div></div>
+  <div id="ammo"><p><b>30</b><span>150</span></p><div><strong id="wname"></strong><small id="nades"></small></div><img id="wicon" alt=""></div>
   <div id="wheel" hidden></div>
   <div id="dead" hidden><h2></h2><p></p><span></span></div><div id="fps"></div>
 </div>
 
 <div id="board" hidden><h2 id="mode"></h2><div id="bt"></div></div>
-<div id="endc" hidden><h1></h1><p></p><div id="eb"></div><span></span></div>
+<div id="endc" hidden><h1></h1><p></p><div id="bilan"></div><div id="eb"></div><span></span></div>
 <div id="pause" hidden><div class="side"><img class="word" src="logo.svg" alt="ORIS"><h2>Pause</h2><button id="resume" class="go">Reprendre</button><div id="pl"><button data-l="arms">Arsenal</button><button data-l="set">Réglages</button><button data-l="help">Commandes</button></div><button id="swap">Changer d’équipe</button><button id="quit">Quitter la partie</button><p class="mute">Un nouvel équipement s’applique à la prochaine réapparition.</p></div><div id="pp"></div></div>
 
 <div id="toast" role="status"></div><div id="off" hidden>Serveur injoignable. Vérifie que la fenêtre du serveur est ouverte.</div>

@@ -56,7 +56,7 @@ export class Game {
 
   enter(room, you, world) {
     this.fx?.dispose(); this.world = world; this.room = room; this.you = you; this.fx = new Effects(world, this.app.q); this.fx.onShell = p => this.app.audio.casing(p);
-    this.ents.clear(); for (const n of this.nades.values()) n.parent?.remove(n); this.nades.clear(); this.alive = false; this.state = room.state; this.endAt = performance.now() / 1000 + room.left; this.scores = room.scores; this.pts = room.pts; this.me = null; this.killer = null; this.off = null;
+    this.app.pr.begin(room); this.body.endur = room.mode === 'br' ? 24 : 10; this.body.souffle = 1; this.body.tired = false; this.ents.clear(); for (const n of this.nades.values()) n.parent?.remove(n); this.nades.clear(); this.alive = false; this.state = room.state; this.endAt = performance.now() / 1000 + room.left; this.scores = room.scores; this.pts = room.pts; this.me = null; this.killer = null; this.off = null;
     for (const p of room.players) this.join(p); for (const s of room.smokes || []) this.fx.smoke(new V3(s[0], s[1], s[2]), s[3]); this.app.vm.attach(world); this.app.vm.setLook(this.app.S.look); this.alive0 = false; this.orbit = null; if (room.mode === 'br') this.br = new Royale(this, room); this.app.ui.hud(this); this.deadAt = performance.now() / 1000; this.view = this.app.spot(world.map.id);
   }
   leave() { this.br?.dispose(); this.br = null; this.setTherm(false); for (const n of this.nades.values()) n.parent?.remove(n); this.nades.clear(); this.tasks = null; for (const e of this.ents.values()) e.dispose(); this.ents.clear(); this.corpse?.dispose(); this.corpse = null; this.stopDance(true); this.alive = false; }
@@ -195,7 +195,7 @@ export class Game {
       case 'hurt': this.hp = m.hp; A.audio.hurt(); if (m.by === this.you) { ui.hurt(null, m.d); ui.hp(m.hp); this.shake = Math.max(this.shake, .4); break; } ui.hurt(Math.atan2(-(m.x - this.body.p.x), -(m.z - this.body.p.z)), m.d); this.shake = Math.max(this.shake, .5 + m.d * .012); ui.hp(m.hp); break;
       case 'hp': this.hp = m.hp; ui.hp(m.hp); break;
       case 'hit': A.audio.hit(m.h, m.k); ui.hit(m.h, m.k); break;
-      case 'pts': ui.points(m.n, m.why); break;
+      case 'pts': ui.points(m.n, m.why); A.pr.gain(m.why === 'Assistance' ? 'Assistances' : 'Zones capturées', m.n > 100 ? 100 : 50); break;
       case 'kill': this.killed(m); break;
       case 'sc': this.scores = m.sc; break;
       case 'ex': { const p = new V3(m.x, m.y, m.z), d = p.distanceTo(A.cam.position); this.fx.explode(p); if (m.b) { this.fx.explode(p.clone().add(new V3(rnd(-1, 1), 1.4, rnd(-1, 1))));  } this.boomK = clamp((m.b ? 8 : 5) - d * .22, 0, m.b ? 6 : 4); A.audio.boom(p, m.b ? 1.4 : 1, !this.world.physics.clear(A.cam.position.x, A.cam.position.y, A.cam.position.z, m.x, m.y + .5, m.z, .4)); break; }
@@ -217,7 +217,7 @@ export class Game {
     const v = this.info(m.v), by = this.info(m.by), A = this.app; if (!v || !by) return; v.d++; v.al = 0; this.scores = m.sc; if (m.v !== m.by) { by.k++; by.s += m.pts; } this.br?.killed(m); A.ui.feed(v, by, m, this);
     if (m.v === this.you) { this.stopDance(true); this.alive = false; this.deadAt = performance.now() / 1000; this.camIn = true; this.killer = m.by !== this.you ? m.by : null; this.reload = 0; A.vm.reload = null; const s = this.corpse = new Soldier(this.app.S.look, { low: true, cheap: this.app.q.cheap }); s.detail(1); s.root.position.set(this.body.p.x, this.world.physics.ground(this.body.p.x, this.body.p.z, this.body.p.y + .3), this.body.p.z); s.root.rotation.y = this.body.yaw; s.setGun(this.cur || this.lo.p, 'iron', 0, this.lo.fin); this.world.scene.add(s.root); s.pose(.01, { mx: 0, mz: 0, pitch: 0 }); this.die(s, m, this.body.yaw); this.world.probe(this.body.p.x, this.body.p.y + 1, this.body.p.z, s.probe.value); A.ui.dead(by, m, this); }
     else { const e = this.ents.get(m.v); if (e) e.dance(); if (e?.sol) { e.alive = false; e.sol.dead || this.die(e.sol, m, e.yaw); } }
-    if (m.by === this.you && m.v !== this.you) { const now = performance.now() / 1000; this.multi = now - (this.lastK || -9) < 4.5 ? (this.multi || 1) + 1 : 1; this.lastK = now; A.ui.kill(v, m, this.multi); }
+    if (m.by === this.you && m.v !== this.you) { const now = performance.now() / 1000; this.multi = now - (this.lastK || -9) < 4.5 ? (this.multi || 1) + 1 : 1; this.lastK = now; A.pr.kill(m, this.multi); A.ui.kill(v, m, this.multi); }
   }
   die(s, m, yaw) { const l = Math.hypot(m.x, m.z) || 1, x = m.x / l, z = m.z / l, sk = m.v === m.by ? '' : m.by === this.you ? this.app.skinOf(m.w) : this.info(m.by)?.sk?.[m.w]; if (sk && this.app.W[m.w]) { const p = s.root.position.clone(), me = m.by === this.you, far = p.distanceTo(this.app.cam.position); if (far < 90) { this.fx.fin.play(sk, s, p, { x, z }); if (me || far < 40) skinKill(this.app.audio, sk, me && far < 12 ? null : p); } } const c = Math.cos(yaw), n = Math.sin(yaw); s.die(x * c - z * n || .01, x * n + z * c); }
 }
