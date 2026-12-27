@@ -1,12 +1,13 @@
 """Battle Royale : bus, parachute, butin, inventaire, zone d'orage et bots chasseurs."""
 import json
 import math
+import os
 import random
 
 from bots import CROUCH, LEVELS, SPRINT, Brain, wrap
 from game import AIR, MAX_PLAYERS, WEAPONS, Player, Room, Socket, now, num
 
-WAIT = 16                             # secondes sur la place avant le décollage
+WAIT = int(os.environ.get("ORIS_WAIT", 16))                             # secondes sur la place avant le décollage
 HIGH = 150                            # altitude du bus
 SLOTS = 5
 BOOST = (1, 1.06, 1.13, 1.22)         # dégâts selon la qualité de l'arme
@@ -659,6 +660,8 @@ class Royale(Room):
         if v.using:
             v.using = None
             v.send({"t": "ux"})
+        if by is not v and by.brain and v.brain and by.brain.lod < 2:      # entre bots, même rythme que les combats lointains
+            dmg *= max(.2, min(1, self.pace(now())))
         super().damage(v, by, dmg, w, head, src)
 
     def pace(self, t):

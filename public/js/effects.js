@@ -39,11 +39,11 @@ class Cloud {
 }
 
 // couleur de poussière par matière
-const DUST = { sand: [.62, .5, .34], plaster: [.72, .64, .52], brick: [.5, .32, .22], concrete: [.5, .5, .48], snow: [.9, .94, 1], wood: [.4, .28, .16], rock: [.42, .43, .46], ground: [.6, .5, .36], paving: [.55, .5, .42], tile: [.6, .58, .52], asphalt: [.2, .2, .22] };
+const DUST = { grass: [.3, .27, .17], water: [.75, .82, .86], sand: [.62, .5, .34], plaster: [.72, .64, .52], brick: [.5, .32, .22], concrete: [.5, .5, .48], snow: [.9, .94, 1], wood: [.4, .28, .16], rock: [.42, .43, .46], ground: [.6, .5, .36], paving: [.55, .5, .42], tile: [.6, .58, .52], asphalt: [.2, .2, .22] };
 
 export class Effects {
   constructor(world, opt) {
-    const s = this.scene = world.scene; this.world = world; this.ph = world.physics; this.sky = world.map.sky; const L = this.sky === 'night' ? .34 : 1; this.shade = L;
+    const s = this.scene = world.scene, n0 = s.children.length; this.world = world; this.ph = world.physics; this.sky = world.map.sky; const L = this.sky === 'night' ? .34 : 1; this.shade = L;
     this.puff = new Cloud(s, opt.low ? 500 : 1100, puffTex()); this.spark = new Cloud(s, 500, dotTex(), true);
     for (const c of [this.puff, this.spark]) { c.m.uniforms.fogC.value.copy(s.fog.color); c.m.uniforms.fogD.value = s.fog.density; }
     this.smokes = []; this.holes = this.inst(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, map: sprite(64, (c, n) => { const g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); g.addColorStop(0, 'rgba(8,7,6,1)'); g.addColorStop(.26, 'rgba(12,10,9,.95)'); g.addColorStop(.42, 'rgba(60,54,48,.5)'); g.addColorStop(1, 'rgba(90,84,76,0)'); c.fillStyle = g; c.fillRect(0, 0, n, n); }) }), 240);
@@ -55,8 +55,9 @@ export class Effects {
     // taches d'ombre sous les soldats quand les ombres animées sont coupées
     this.blob = this.inst(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, opacity: this.sky === 'night' ? .55 : .5, map: sprite(64, (c, n) => { const g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); g.addColorStop(0, 'rgba(0,0,0,.95)'); g.addColorStop(.45, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, n, n); }) }), 20); this.blob.count = 0;
     this.holes.count = this.scorch.count = 0; this.tr.visible = this.sh.visible = false;
-    this.weather(opt);
+    this.weather(opt); this.mine = s.children.slice(n0);
   }
+  dispose() { for (const o of this.mine) { o.removeFromParent(); o.geometry?.dispose(); o.material?.dispose?.(); } this.wu.roof.value.dispose(); }
 
   blobs(list) { if (!list.length) { this.blob.count = 0; return; } Q.setFromUnitVectors(Z, UP); let i = 0; for (const p of list) if (i < 20) this.blob.setMatrixAt(i++, M.compose(V.set(p.x, p.y + .025, p.z), Q, S.setScalar(1.15))); this.blob.count = i; this.blob.instanceMatrix.needsUpdate = true; }
 

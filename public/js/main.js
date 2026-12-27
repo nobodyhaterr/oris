@@ -11,14 +11,15 @@ import { Soldier, DEFAULT_LOOK, prepare } from './soldier.js';
 import { buildGun, gunMaterials } from './guns.js';
 import { UI } from './ui.js';
 import { DANCES } from './dances.js';
+import { ITEMS } from './royale.js';
 
-const DEFAULTS = { name: '', look: DEFAULT_LOOK, lo: { p: 'm4', po: 'reddot', s: 'glock', so: 'iron', g: 'frag', sup: 0, fin: 0 }, ret: 0, retc: '#ff3b2e', cross: { style: 0, color: '#f4f1e6', size: 7, gap: 1 }, sens: 1, adsSens: 1, inv: false, fov: 80, vol: .7, quality: 'auto', fps: false, pad: false, padSens: 1.8, keySens: 1, run: false, create: { map: 'qasr', mode: 'tdm', bots: 9, diff: 1, minutes: 10 } };
+const DEFAULTS = { name: '', look: DEFAULT_LOOK, lo: { p: 'm4', po: 'reddot', s: 'glock', so: 'iron', g: 'frag', sup: 0, fin: 0 }, ret: 0, retc: '#ff3b2e', cross: { style: 0, color: '#f4f1e6', size: 7, gap: 1 }, sens: 1, adsSens: 1, inv: false, fov: 80, vol: .7, quality: 'auto', fps: false, pad: false, padSens: 1.8, keySens: 1, run: false, create: { map: 'qasr', mode: 'tdm', bots: 9, diff: 1, minutes: 10, squad: 1, brBots: 45 } };
 
 const canvas = document.getElementById('c');
 const app = window.app = {
   S: load(), cam: new THREE.PerspectiveCamera(80, 1, .05, 900), state: 'boot',
   save() { try { localStorage.setItem('ldm', JSON.stringify(this.S)); } catch { /* navigation privée */ } },
-  spot(id) { return { qasr: [3.9, 1.55, 5.2, .62], terminal: [-21.6, 1.55, 3.4, -1.25], boreale: [-14.6, 1.55, -8.2, -2.2] }[id]; },
+  spot(id) { return { qasr: [3.9, 1.55, 5.2, .62], terminal: [-21.6, 1.55, 3.4, -1.25], boreale: [-14.6, 1.55, -8.2, -2.2], ile: [-7, 1.7, 40, .12] }[id]; },
 };
 function load() { let s = {}; try { s = JSON.parse(localStorage.getItem('ldm')) || {}; } catch { /* rien d'enregistré */ }
   if (s.v !== 2) { delete s.quality; delete s.autoLevel; s.v = 2; }  /* nouvelle version : retour au réglage automatique */
@@ -66,7 +67,7 @@ function connect() {
 }
 const waiting = [];
 async function message(m) {
-  if (m.t === 'hello') { app.W = m.weapons; app.maps = m.maps; app.modes = m.modes; app.urls = m.urls; app.ui.ready(); }
+  if (m.t === 'hello') { app.W = { ...m.weapons, ...ITEMS }; app.maps = m.maps; app.modes = m.modes; app.urls = m.urls; app.ui.ready(); }
   else if (m.t === 'rooms') app.ui.rooms(m.rooms); else if (m.t === 'err') { app.ui.toast(m.s); if (app.state === 'menu') app.input.unlock(); } else if (m.t === 'pong') app.ping = Math.round(performance.now() - m.c);
   else if (m.t === 'joined') enter(m.room, m.you); else if (m.t === 'round') enter(m.room, app.game.you);
   else if (app.state === 'loading') waiting.push(m); else if (app.state === 'game') app.game.on(m);
@@ -77,7 +78,7 @@ async function setWorld(id, label) { if (app.world?.map.id === id && app.world.l
 let entering = 0;
 async function enter(room, you) {
   const turn = ++entering;
-  app.game.leave(); app.state = 'loading'; app.ui.show('load'); waiting.length = 0; menuOff(); const mp = app.maps.find(m => m.id === room.map); if (app.world?.map.id === room.map) app.world = null;       // map neuve : pas d'anciens impacts
+  app.game.leave(); app.state = 'loading'; app.ui.show('load'); waiting.length = 0; menuOff(); const mp = app.maps.find(m => m.id === room.map); if (app.world?.map.id === room.map && room.mode !== 'br') { app.world.dispose(); app.world = null; }       // map neuve : pas d'anciens impacts
   try { await setWorld(room.map, mp.name); for (const p of room.players) if (p.id !== you) { prepare(p.look, p.lo); await new Promise(r => setTimeout(r)); if (turn !== entering) return; } } catch (e) { console.error(e); if (turn !== entering) return; app.ui.toast("La map n'a pas pu se charger."); return toMenu(); }
   if (turn !== entering) return;                                       // parti ou passé à une autre map entre-temps
   app.game.enter(room, you, app.world); app.state = 'game'; app.audio.ambience(app.world.map.sky); app.input.on = true; app.input.clear(); app.ui.show('hud'); for (const m of waiting.splice(0)) app.game.on(m); app.input.lock(); app.ui.pause(!app.input.locked);

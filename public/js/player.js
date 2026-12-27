@@ -64,7 +64,7 @@ export class Body {
     }
     const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), l = Math.hypot(f, s) || 1, wx = (-sn * f + cs * s) / l, wz = (-cs * f - sn * s) / l, moving = f || s;
     const wantC = K('KeyC') || K('ControlLeft'), hspd = Math.hypot(v.x, v.z); this.slideCd -= dt;
-    this.sprint = moving && f > 0 && K('ShiftLeft') && !wantC && !o.ads && !o.busy && this.slide <= 0;
+    this.sprint = moving && f > 0 && K('ShiftLeft') && !o.wet && !wantC && !o.ads && !o.busy && this.slide <= 0;
     // glissade : un appui sur C en courant suffit ; C pressé en l'air la déclenche à l'atterrissage
     if (inp.hit.has('KeyC')) this.slideAsk = this.ground ? .12 : 1.2; else if (this.slideAsk > 0 && (this.slideAsk -= dt) < 0 || !this.ground && !K('KeyC')) this.slideAsk = 0;
     if (this.slideAsk > 0 && this.ground && f > 0 && hspd > 4.6 && this.slide <= 0 && this.slideCd < 0) { this.slide = 1; this.slideAsk = 0; this.slideCd = 1.5; const k = (Math.max(6.4, hspd) + 2.3) / hspd; v.x *= k; v.z *= k; o.onSlide?.(); }
@@ -81,6 +81,11 @@ export class Body {
     // horizontal, par petits pas
     const n = Math.max(1, Math.ceil(Math.hypot(v.x, v.z) * dt / .2)), bx = p.x, bz = p.z; for (let i = 0; i < n; i++) { p.x += v.x * dt / n; p.z += v.z * dt / n; ph.push(p, R, h, this.ground ? .46 : .12); }
     if (dt > 0) { const ax = (p.x - bx) / dt, az = (p.z - bz) / dt; if (Math.hypot(ax, az) < Math.hypot(v.x, v.z) - .05) { v.x = ax; v.z = az; } }
+    // colonne d'air : Espace pour monter, sinon descente douce
+    if (o.lift !== null && o.lift !== undefined && (K('Space') || !this.ground)) {
+      const up = !K('Space') ? -4.5 : p.y < o.lift + .25 ? 9 : 0, c = ph.ceiling(p.x, p.z, p.y + h - .3, .2), gl = ph.ground(p.x, p.z, p.y + .12, .16); v.y += (up - v.y) * Math.min(1, dt * 6); this.ground = false; let ny = p.y + v.y * dt;
+      if (ny + h > c) { ny = c - h; v.y = 0; } if (v.y <= 0 && ny <= gl) { ny = gl; v.y = 0; this.ground = true; } p.y = ny; this.eyes(dt, ph, 0); this.speed = Math.hypot(v.x, v.z); return;
+    }
     // vertical
     const g = ph.ground(p.x, p.z, p.y + (this.ground ? .46 : .12), .16);
     if (this.ground) { if (g >= p.y - .48) { this.stepY += p.y - g; p.y = g; v.y = 0; } else this.ground = false; }

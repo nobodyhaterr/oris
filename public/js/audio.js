@@ -22,7 +22,7 @@ const MECH = {
   m4: ['m4_out', 'm4_in', 'm4_bolt', 1], ak47: ['ak_out', 'ak_in', 'ak_bolt', 1], mp5: ['smg_out', 'smg_in', 'smg_bolt', 1.06], m249: ['m4_out', 'ak_in', 'ak_bolt', .84], m24: ['sn_out', 'sn_in', 'sn_bolt', 1], m870: ['', 'sg_shell', 'sg_pump', 1],
   glock: ['glk_out', 'glk_in', 'glk_bolt', 1], deagle: ['pis_out', 'pis_in', 'pis_bolt', .88], m1911: ['pis_out', 'pis_in', 'pis_bolt', 1], scar: ['m4_out', 'm4_in', 'ak_bolt', .93], svd: ['ak_out', 'ak_in', 'ak_bolt', .92], benelli: ['', 'sg_shell2', 'sg_pump', 1.05], therm: ['sn_out', 'sn_in', 'sn_bolt', .9],
 };
-const PISTOLS = ['glock', 'deagle', 'm1911'], GROUND = { corrugated: 'metal', panel: 'metal', cloth: 'sand', rock: 'concrete' };
+const PISTOLS = ['glock', 'deagle', 'm1911'], GROUND = { corrugated: 'metal', panel: 'metal', cloth: 'sand', rock: 'concrete', water: 'wet', roof: 'concrete' };
 
 export class Audio {
   constructor() { this.vol = .7; this.buf = {}; this.ear = { x: 0, y: 0, z: 0 }; }
@@ -133,11 +133,19 @@ export class Audio {
     ((this.tracks ||= {})[id] ||= renderTrack(id, c.sampleRate)).then(b => { if (h.off) return; const s = h.s = c.createBufferSource(), g = h.g = this.out(pos, .75, 3.2, false, .12); s.buffer = b; s.loop = true; s.connect(g); s.start(c.currentTime + .01, (c.currentTime + .01 - t0) % b.duration); }, e => console.error(e)); return h;
   }
 
+  // Souffle continu (chute, turbines, orage) : créé au besoin, volume et timbre suivis en douceur.
+  bed(id, g, f, type = 'bandpass', q = .6) {
+    if (!this.ctx) return; const c = this.ctx, l = this.on ||= {}; let b = l[id]; if (!b) { if (g < .003) return; const s = c.createBufferSource(), k = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; k.type = type; k.Q.value = q; k.frequency.value = f; a.gain.value = 0; s.connect(k).connect(a).connect(this.master); s.start(0, Math.random() * 1.9); b = l[id] = { s, k, a }; }
+    b.a.gain.setTargetAtTime(g, c.currentTime, .15); if (g < .003) { b.s.stop(c.currentTime + 1); delete l[id]; } else b.k.frequency.setTargetAtTime(f, c.currentTime, .15);
+  }
+  beds() { for (const id of Object.keys(this.on || {})) this.bed(id, 0, 400); }
+
   ambience(kind) {
     this.stopAmbience(); if (!this.ctx || !kind) return; const c = this.ctx, g = this.amb = c.createGain(); g.gain.value = 0; g.gain.linearRampToValueAtTime(1, c.currentTime + 2); g.connect(this.master);
     const bed = (type, f, q, v, lfo, depth) => { const s = c.createBufferSource(), k = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = .8; k.type = type; k.frequency.value = f; k.Q.value = q; a.gain.value = v; s.connect(k).connect(a).connect(g); s.start(); (g.src ||= []).push(s); if (lfo) { const o = c.createOscillator(), d = c.createGain(); o.frequency.value = lfo; d.gain.value = depth; o.connect(d).connect(k.frequency); o.start(); g.src.push(o); } };
     if (kind === 'desert') { bed('lowpass', 320, .6, .055, .07, 150); bed('bandpass', 900, .5, .008, .13, 300); }
     if (kind === 'night') { bed('highpass', 2400, .4, .03); bed('lowpass', 500, .4, .06, .05, 90); bed('bandpass', 5200, .7, .014); }
+    if (kind === 'island') { bed('lowpass', 420, .5, .045, .08, 190); bed('bandpass', 1500, .4, .006, .11, 500); }
     if (kind === 'arctic') { bed('bandpass', 520, 1.4, .085, .09, 260); bed('bandpass', 1200, 3, .018, .16, 500); bed('lowpass', 200, .5, .07); }
   }
   stopAmbience() { if (this.amb) { for (const s of this.amb.src || []) s.stop(); this.amb.disconnect(); this.amb = null; } }

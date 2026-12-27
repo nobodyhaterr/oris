@@ -236,7 +236,7 @@ export class World {
 
   // Lumière ambiante à un endroit, pour les personnages et l'arme en main (interpolée dans le volume de sondes).
   probe(x, y, z, out) {
-    const L = this.L; if (!L) { out.fill(0); out[0] = out[1] = out[2] = this.sky.open * .7; out[3] = out[7] = 1; return out; }
+    const L = this.L; if (!L || y > L.vol0[1] + L.vol0[4] * (L.vol0[7] - 1) + 3) { out.fill(0); out[0] = out[1] = out[2] = this.sky.open * .7; out[3] = out[7] = 1; return out; }
     const [x0, y0, z0, dx, dy, dz, nx, ny, nz] = L.vol0, f = (v, n) => { v = Math.max(0, Math.min(n - 1.001, v)); return [v | 0, v - (v | 0)]; }, [i, u] = f((x - x0) / dx, nx), [j, v] = f((y - y0) / dy, ny), [k, w] = f((z - z0) / dz, nz), q = L.vol, s = this.acc ||= new Float32Array(14); s.fill(0); let tot = 0;
     for (let c = 0; c < 8; c++) { const a = c & 1, b = c >> 1 & 1, e = c >> 2, o = ((k + e) * ny + j + b) * nx * 14 + (i + a) * 14, g = (a ? u : 1 - u) * (b ? v : 1 - v) * (e ? w : 1 - w) * (.002 + q[o + 12] / 255); tot += g; for (let n = 0; n < 3; n++) { const m = (q[o + n] / 255) ** 2 * L.vk; s[n] += m * g; for (let d = 1; d < 4; d++) s[d * 3 + n] += (q[o + d * 3 + n] / 127.5 - 1) * 2 * m * g; } s[13] += q[o + 13] / 255 * g; }
     for (let d = 0; d < 4; d++) for (let n = 0; n < 3; n++) out[d * 4 + n] = s[d * 3 + n] / tot; for (let n = 0; n < 3; n++) out[n] = Math.max(out[n], this.U.uFloor.value);
