@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lit } from './light.js';
 import { layer } from './textures.js';
 import { weldGeometry } from './quality.js';
+import { addParts, outline, roleOf, motes } from './skins.js';
 
 const P = Math.PI, Q = P / 2;
 export const FINISHES = [['Noir mat', null], ['Désert', '#b49a6c'], ['Forêt', '#56633f'], ['Arctique', '#d5dadb'], ['Bronze', '#8a5a34'], ['Rouge', '#96352a']];
@@ -22,6 +23,7 @@ class Gun {
   add(mat, g) { const p = this.parts[this.part] ||= {}; (p[mat] ||= []).push(g.index ? g.toNonIndexed() : g); return this; }
   // Profil latéral extrudé : liste de [f, y].
   prof(mat, pts, w, x = 0, bevel = .0022, holes = []) {
+    if (this.sk && (mat === 'steel' || mat === 'bright')) mat = 'k1';                          // avec un skin, les grandes pièces de métal portent aussi le motif
     const s = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1])));
     if (this.lod) { const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false }); g.translate(0, 0, -w / 2); g.rotateY(Q); g.translate(x, 0, 0); return this.add(mat, g); }
     for (const h of holes) s.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1]))));
@@ -242,9 +244,9 @@ const optics = {
 };
 
 const geoCache = new Map();
-function geometry(id, optic, sup, lod = 0) {
-  const key = `${id}|${optic}|${sup}|${lod}`; if (geoCache.has(key)) return geoCache.get(key);
-  const g = new Gun(lod), info = { ...MODELS[id](g) };
+function geometry(id, optic, sup, lod = 0, skin = '') {
+  const key = `${id}|${optic}|${sup}|${lod}|${skin}`; if (geoCache.has(key)) return geoCache.get(key);
+  const g = new Gun(lod); g.sk = !!skin; const info = { ...MODELS[id](g) };
   g.part = 'body';
   if (sup && !info.knife && !info.fat && !info.bow && !['m870', 'benelli'].includes(id)) { const [f, y] = info.muzzle, L = info.pistol ? .13 : .17; g.cyl('dark', f - .02, f - .02 + L, y, info.pistol ? .0145 : .019); for (let i = 0; i < 3; i++) g.cyl('poly', f + .015 + i * .045, f + .02 + i * .045, y, info.pistol ? .0152 : .0198); info.muzzle = [f - .02 + L, y]; }
   if (optic && optic !== 'iron' && optics[optic]) {
@@ -254,7 +256,7 @@ function geometry(id, optic, sup, lod = 0) {
     if (info.side) g.box('steel', f + .02, y - .012, -.02, .06, .03, .004).box('steel', f + .02, y, -.01, .05, .004, .024);
     info.sight = [f + r.f * k, y + r.y * k, r.r * k, r.square]; info.eye = y + r.y * k;
   } else info.eye = info.iron;
-  const out = { info, parts: {} };
+  const out = { info, parts: {}, moves: skin && !info.item ? addParts(skin, g, info, outline(g.parts)) : [] };
   for (const [p, mats] of Object.entries(g.parts)) { out.parts[p] = {}; for (const [m, l] of Object.entries(mats)) out.parts[p][m] = mergeGeometries(l.map(q => { const c = q.clone(); for (const a of Object.keys(c.attributes)) if (!['position', 'normal', 'uv', 'wear'].includes(a)) c.deleteAttribute(a); if (!c.attributes.wear) c.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(c.attributes.position.count), 1)); return c; })); }
   geoCache.set(key, out);
   return out;
@@ -262,20 +264,33 @@ function geometry(id, optic, sup, lod = 0) {
 
 // Arme d'un autre joueur : un seul objet, une seule matière, couleurs portées par les sommets.
 const TINT = { steel: '#4c5054', dark: '#0f1011', main: '#33363a', tan: '#a08c66', poly: '#232527', mag: '#2f3235', wood: '#80502e', rubber: '#121314', brass: '#b08a40', red: '#a32b22', green: '#46523a', orange: '#c9682a', yellow: '#d9ac2e', blue: '#2f6fa3', cloth: '#e6e0d2', white: '#f4f4ee', bright: '#b9bec2', lens: '#16242f' }, mono = new Map();
-export function gunMono(id, optic, sup, fin, lod) {
-  const key = [id, optic, sup, fin, lod].join('|'); if (mono.has(key)) return mono.get(key);
-  const { info, parts } = geometry(id, optic, sup, lod), f = FINISHES[fin % FINISHES.length][1], P = [], N = [], C = [];
+const REST = { kick: 0, ads: 0, eq: 1, sway: [0, 0] }, still = new THREE.Object3D(), N3 = new THREE.Matrix3(), va = new THREE.Vector3();
+export function gunMono(id, optic, sup, fin, lod, skin = '') {
+  const key = [id, optic, sup, skin ? '' : fin, lod, skin].join('|'); if (mono.has(key)) return mono.get(key);
+  const { info, parts, moves } = geometry(id, optic, sup, lod, skin), f = FINISHES[fin % FINISHES.length][1], P = [], N = [], C = []; if (skin) return monoSkin(key, info, parts, moves);
   for (const [p, ms] of Object.entries(parts)) { if (p === 'irons' && info.sight) continue; for (const [m, g] of Object.entries(ms)) { if (m === 'clear') continue; const c = new THREE.Color(f && (m === 'main' || m === 'tan' || m === 'mag' && fin !== 4 || m === 'wood' && fin > 1) ? f : TINT[m] || TINT.steel), a = g.attributes; for (let i = 0; i < a.position.count; i++) { P.push(a.position.getX(i), a.position.getY(i), a.position.getZ(i)); N.push(a.normal.getX(i), a.normal.getY(i), a.normal.getZ(i)); C.push(c.r, c.g, c.b); } } }
   const o = { info, g: weldGeometry([['position', new Float32Array(P), 3, 8192], ['normal', new Float32Array(N), 3, 256], ['color', new Float32Array(C), 3, 0]], P.length / 3) }; mono.set(key, o); return o;
 }
 
-export function buildGun(id, { optic = 'iron', sup = 0, mats, shadow = true } = {}) {
-  const { info, parts } = geometry(id, optic, sup), root = new THREE.Group(), o = { root, info, id, optic };
+// Avec un skin : pièces mobiles figées dans une pose, et rôle de chaque sommet (motif, métal, sombre, lumière).
+function monoSkin(key, info, parts, moves) {
+  const P = [], N = [], K = []; for (const [p, ms] of Object.entries(parts)) {
+    if (p === 'irons' && info.sight) continue; const mv = moves.find(m => m.part === p); still.position.set(0, 0, 0); still.rotation.set(0, 0, 0, 'XYZ'); still.scale.setScalar(1); if (mv) { still.position.set(mv.at[0], mv.at[1], -mv.at[2]); mv.move(still, 1.3, REST); } still.updateMatrix(); N3.getNormalMatrix(still.matrix);
+    for (const [m, g] of Object.entries(ms)) { if (m === 'clear') continue; const a = g.attributes, r = roleOf(m); for (let i = 0; i < a.position.count; i++) { va.fromBufferAttribute(a.position, i).applyMatrix4(still.matrix); P.push(va.x, va.y, va.z); va.fromBufferAttribute(a.normal, i).applyMatrix3(N3).normalize(); N.push(va.x, va.y, va.z); K.push(r); } }
+  }
+  const o = { info, g: weldGeometry([['position', new Float32Array(P), 3, 8192], ['normal', new Float32Array(N), 3, 256], ['rk', new Float32Array(K), 1, 0]], P.length / 3) }; mono.set(key, o); return o;
+}
+
+export function buildGun(id, { optic = 'iron', sup = 0, mats, shadow = true, skin = '' } = {}) {
+  const { info, parts, moves } = geometry(id, optic, sup, 0, skin), root = new THREE.Group(), o = { root, info, id, optic, skin };
   for (const [p, ms] of Object.entries(parts)) {
     const grp = new THREE.Group(); grp.name = p; o[p] = grp; root.add(grp);
     for (const [m, g] of Object.entries(ms)) { const mesh = new THREE.Mesh(g, mats[m] || mats.steel); mesh.castShadow = shadow; mesh.receiveShadow = false; grp.add(mesh); }
   }
   if (o.irons && info.sight) o.irons.visible = false;
+  if (skin) {                                                          // pièces mobiles et particules du skin
+    for (const m of moves) o[m.part]?.position.set(m.at[0], m.at[1], -m.at[2]); o.tick = (t, k) => { for (const m of moves) if (o[m.part]) m.move(o[m.part], t, k); }; o.tick(0, REST); const e = motes(skin, info); if (e) { o.motes = e; root.add(e); }
+  }
   return o;
 }
 

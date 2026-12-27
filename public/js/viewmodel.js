@@ -1,6 +1,7 @@
 // Arme et bras à la première personne : visée, recul, rechargement, changement d'arme.
 import * as THREE from 'three';
 import { buildGun, gunMaterials, reticleTexture, FINISHES } from './guns.js';
+import { SKINS, skinMaterials } from './skins.js';
 import { reach, BONES, UNDER, ONMAG } from './soldier.js';
 import { arms, binds, suit } from './tenue.js';
 import { probe as light } from './light.js';
@@ -20,7 +21,7 @@ export class ViewModel {
     this.bones = BONES.map(() => { const b = new THREE.Bone(); this.root.add(b); return b; }); this.arms = [1, -1].map(s => { const k = s > 0 ? 5 : 8; return { s, u: this.bones[k], f: this.bones[k + 1], h: this.bones[k + 2] }; });
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: flashTex(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 2.5, 1.9) })); this.flash.visible = false; this.gunPos.add(this.flash);
     this.ret = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); this.ret.renderOrder = 20; this.gunPos.add(this.ret);
-    this.ads = 0; this.kz = this.kx = this.ky = this.vkz = this.vkx = 0; this.sx = this.sy = 0; this.sp = 0; this.bob = 0; this.eq = 0; this.bolt = 0; this.t = 0; this.land = 0; this.slide = 0; this.guns = new Map(); this.mg = {}; this.muzzle = new V3(); this.throwT = 9; this.stab = 9; this.cycle = 9;
+    this.ads = 0; this.kz = this.kx = this.ky = this.vkz = this.vkx = 0; this.sx = this.sy = 0; this.sp = 0; this.bob = 0; this.eq = 0; this.bolt = 0; this.t = 0; this.land = 0; this.slide = 0; this.guns = new Map(); this.mg = {}; this.muzzle = new V3(); this.throwT = 9; this.stab = 9; this.cycle = 9; this.pulse = { value: 0 }; this.insp = 0; this.deb = 9; this.jolt = 0; this.fam = null; this.kk = { kick: 0, ads: 0, eq: 1, sway: [0, 0] };
   }
 
   attach(world) {                                                       // reprend la lumière de la map
@@ -32,20 +33,22 @@ export class ViewModel {
     this.skin = new THREE.SkinnedMesh(g, this.mat); this.skin.frustumCulled = false; this.skin.boundingSphere = new THREE.Sphere(new V3(), 9); this.root.add(this.skin); this.root.updateMatrixWorld(true); this.skin.bind(new THREE.Skeleton(this.bones, binds(BONES.map(b => b.slice(2)))), new THREE.Matrix4()); 
   }
 
-  setGun(id, optic, sup, fin, ret, retColor) {
-    const k = [id, optic, sup, fin].join('|');
-    if (!this.guns.has(k)) { fin %= FINISHES.length; this.mg[fin] ||= gunMaterials(this.probe, fin); this.guns.set(k, buildGun(id, { optic, sup, mats: this.mg[fin], shadow: false })); }
-    if (this.gun) this.gunPos.remove(this.gun.root); this.gun = this.guns.get(k); this.gunPos.add(this.gun.root); this.eq = 0; this.reload = null; this.cycle = 9;
+  setGun(id, optic, sup, fin, ret, retColor, skin = '') {
+    if (!SKINS[skin]) skin = ''; const k = [id, optic, sup, skin || fin, skin && this.low].join('|');
+    if (!this.guns.has(k)) { fin %= FINISHES.length; let m = this.mg[fin] ||= gunMaterials(this.probe, fin); if (skin) m = this.mg[skin + !!this.low] ||= skinMaterials(skin, this.probe, m, this.pulse, this.low); if (this.guns.size > 40) this.guns.clear(); this.guns.set(k, buildGun(id, { optic, sup, mats: m, shadow: false, skin })); }
+    if (this.gun) this.gunPos.remove(this.gun.root); this.gun = this.guns.get(k); this.gunPos.add(this.gun.root); this.eq = 0; this.fam = SKINS[skin] || null; this.insp = 0; this.deb = this.fam?.r > 1 ? 0 : 9; this.pulse.value = skin ? .8 : 0; { const g = this.fam?.glow; this.flash.material.color.setRGB(...(g ? g.map(v => v * 3.2 + .35) : [3, 2.5, 1.9])); this.fl.color.setRGB(...(g || [1, .47, .13])); } this.reload = null; this.cycle = 9;
     const s = this.gun.info.sight, dot = s && ['reddot', 'holo'].includes(optic); this.ret.visible = !!dot; if (dot) { this.ret.material.map = reticleTexture(ret, retColor); this.ret.material.needsUpdate = true; this.ret.position.set(0, s[1], -s[0] + .004); this.ret.scale.setScalar(s[2] * (optic === 'holo' ? 2 : 1.7)); }
   }
 
-  fire(w) { const k = Math.min(1.6, .55 + w.kick * .32); this.vkz += .55 * k; this.vkx += 1.5 * k * (this.ads > .5 ? .35 : 1); this.ky = (Math.random() - .5) * .03 * k; this.bolt = 1; if (this.gun.info.boltAction || this.gun.info.pump) this.cycle = 0; if (!this.gun.info.knife && !this.gun.info.bow) { this.flash.visible = true; this.flash.rotation.z = Math.random() * 6; this.flT = .035; this.fl.intensity = 3; } }
-  startReload(d, empty, shell) { this.reload = { t: 0, d, empty, shell }; }
+  // Prendre l'arme en main pour l'admirer (Y).
+  inspect() { if (this.insp || this.reload || this.ads > .1) return false; this.insp = 1e-3; this.pulse.value = Math.max(this.pulse.value, .5); return true; }
+  fire(w) { this.insp = 0; this.deb = 9; this.pulse.value = 1; this.jolt = 1; const k = Math.min(1.6, .55 + w.kick * .32); this.vkz += .55 * k; this.vkx += 1.5 * k * (this.ads > .5 ? .35 : 1); this.ky = (Math.random() - .5) * .03 * k; this.bolt = 1; if (this.gun.info.boltAction || this.gun.info.pump) this.cycle = 0; if (!this.gun.info.knife && !this.gun.info.bow) { this.flash.visible = true; this.flash.rotation.z = Math.random() * 6; this.flT = .035; this.fl.intensity = 3; } }
+  startReload(d, empty, shell) { this.insp = 0; this.deb = 9; this.pulse.value = Math.max(this.pulse.value, .45); this.reload = { t: 0, d, empty, shell }; }
 
   update(dt, o) {
     this.t += dt; const g = this.gun; if (!g) return; const I = g.info, lerp = (n, v, s) => { this[n] += (v - this[n]) * Math.min(1, dt * s); };
     this.eq = Math.min(1, this.eq + dt * 3.4); this.ads += clamp((o.ads ? 1 : 0) - this.ads, -dt / o.adsTime, dt / o.adsTime); lerp('sp', o.sprint ? 1 : 0, 9); lerp('slide', o.slide ? 1 : 0, 10); lerp('sx', clamp(-o.dx * .0011, -.06, .06), 11); lerp('sy', clamp(-o.dy * .0011, -.06, .06), 11); lerp('land', 0, 9);
-    this.vkz += (-this.kz * 420 - this.vkz * 26) * dt; this.kz += this.vkz * dt; this.vkx += (-this.kx * 330 - this.vkx * 24) * dt; this.kx += this.vkx * dt; this.ky *= Math.exp(-dt * 14); this.bolt *= Math.exp(-dt * 24); this.cycle += dt; this.throwT += dt; this.stab += dt;
+    this.vkz += (-this.kz * 420 - this.vkz * 26) * dt; this.kz += this.vkz * dt; this.vkx += (-this.kx * 330 - this.vkx * 24) * dt; this.kx += this.vkx * dt; this.ky *= Math.exp(-dt * 14); this.bolt *= Math.exp(-dt * 24); this.cycle += dt; this.throwT += dt; this.stab += dt; this.pulse.value *= Math.exp(-dt * 6); this.jolt *= Math.exp(-dt * 8); this.deb += dt; if (this.insp && ((this.insp += dt) > 4.2 || o.ads || o.sprint || this.throwT < .5)) this.insp = 0; this.ins = (this.ins || 0) + ((this.insp ? 1 : 0) - (this.ins || 0)) * Math.min(1, dt * 7);
     const A = ease(this.ads), h = 1 - A, sp = o.speed; this.bob += dt * (o.ground ? sp : 0) * 1.72; const amp = Math.min(1, sp / 5) * (.12 + h * .88) * (o.ground ? 1 : .2), bx = Math.sin(this.bob) * .0085 * amp, by = -Math.abs(Math.cos(this.bob)) * .009 * amp, br = Math.sin(this.t * 1.3) * .0011 * (.25 + h);
     const eq = 1 - ease(this.eq), R = this.reload; let r = 0, off = new V3(), rot = new V3();
     if (R) { R.t += dt; if (R.t >= R.d) this.reload = null; r = clamp(R.t / R.d); }
@@ -57,6 +60,10 @@ export class ViewModel {
     rot.set(this.kx * (h * .7 + .3) + this.sy * .8 * (h + .12) - eq * .7 - thr * .3, this.sx * 1.1 * (h + .12) + this.ky * h + .02 * h, this.sx * -.9 * h - bx * 1.6);
     off.x += S * (pistol ? -.02 : -.05); off.y -= S * (pistol ? .05 : .035); off.z += S * .04; rot.x += S * (pistol ? .5 : -.22); rot.y += S * (pistol ? .1 : .82); rot.z += S * (pistol ? 0 : .3) + this.slide * .35 * h; rot.z += (o.lean || 0) * -.1;
     if (R) { off.x -= tilt * .02; off.y += tilt * .025; rot.x += tilt * .3; rot.z -= tilt * (R.shell ? -.35 : .38); rot.y += tilt * .16; }
+    if (this.ins > .002) {                                              // présentation : un flanc, l'autre, puis retour
+      const n = this.ins, t = this.insp || 4.2, a = seg(t, 0, .7) * (1 - seg(t, 1.7, 2.3)), b = seg(t, 1.8, 2.5) * (1 - seg(t, 3.5, 4.1)), L = (I.muzzle[0] - I.stock) / 2; rot.y += n * (a * 1.15 - b * 1.0); rot.z += n * (a * -.35 + b * .5 + Math.sin(t * 2.2) * .05); rot.x += n * (a * .12 + b * .22); off.x += n * (a * (.02 + L * .5) - b * (.05 + L * .55)); off.y += n * (.05 + .015 * Math.sin(t * 3)); off.z -= n * (.09 + (a + b) * L * .3);
+    }
+    if (this.deb < .62) { const v = 1 - ease(this.deb / .62); if (pistol || I.knife) rot.x -= v * v * P * 2; else { rot.z += v * v * P * (this.fam.r > 2 ? 2 : 1) * .5; rot.y += v * .7; off.x -= v * .05; } }      // sortie d'arme des skins
     if (I.knife && this.stab < .42) { const k = Math.sin(clamp(this.stab / .42) * P); off.z -= k * .24; off.x -= k * .1; off.y += k * .06; rot.y += k * .7; rot.z += k * .9; }
 
     // culasse, pompe, verrou
@@ -73,6 +80,7 @@ export class ViewModel {
       else { const out = seg(r, .17, .33), inn = seg(r, .46, .64), grab = seg(r, .02, .17) * (1 - seg(r, .68, .82)); magOff = out * (1 - inn); const m = new V3(0, I.magAt[1] - (pistol ? .02 : .05), -I.magAt[0]); hand = grab; hold.lerp(m, grab); hold.y -= magOff * .3; hold.x -= magOff * .1; hold.z += magOff * .06; g.mag.position.set(-magOff * .1, -magOff * .3, magOff * .06); g.mag.rotation.set(magOff * .3, 0, magOff * .4); if (R.empty && !I.boltAction) { const c = seg(r, .82, .88) * (1 - seg(r, .92, .97)); if (g.bolt) g.bolt.position.z = c * .045; rot.x += c * .06; hold.lerp(new V3(-.02, .06, .02), seg(r, .74, .84) * (1 - seg(r, .92, 1)) * (pistol ? 1 : .8)); } if (r > .6 && r < .72) rot.x += Math.sin((r - .6) / .12 * P) * .05; }
     } else if (g.mag) { g.mag.position.set(0, 0, 0); g.mag.rotation.set(0, 0, 0); }
 
+    if (g.tick) { const k = this.kk; k.kick = this.jolt; k.ads = A; k.eq = ease(this.deb / .8); k.sway[0] = this.sx; k.sway[1] = this.sy; g.tick(this.t, k); if (g.motes) g.motes.visible = A < .6; }
     const gp = this.gunPos; gp.position.copy(off); gp.quaternion.setFromEuler(E.set(rot.x, rot.y, rot.z, 'YXZ')); gp.updateMatrix();
     this.root.quaternion.copy(o.quat); this.cam.quaternion.copy(o.quat); this.cam.rotation.z = this.cam.rotation.z;
 

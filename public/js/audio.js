@@ -25,8 +25,12 @@ const MECH = {
 const LOUD = .2;                                       // niveau moyen des musiques de danse
 const PISTOLS = ['glock', 'deagle', 'm1911'], GROUND = { corrugated: 'metal', panel: 'metal', cloth: 'sand', rock: 'concrete', water: 'wet', roof: 'concrete' };
 
+// Familles de sons réglables une par une dans les Réglages : identifiant, nom, méthodes concernées.
+export const MIX = [['arm', 'Armes et explosions', ['shot', 'mech', 'dry', 'pin']], ['pas', 'Bruits de pas', ['step', 'slide']], ['hit', 'Impacts et touches', ['hit', 'hurt', 'impact', 'whiz']], ['eng', 'Véhicules', ['engine']], ['amb', 'Ambiance (vent, mer, orage)', ['ambience', 'bed']], ['dan', 'Musique des danses', []], ['mus', 'Musique du menu', []], ['ui', 'Menus et annonces', ['ui', 'cap', 'click']], ['fx', 'Objets et autres bruits', []]];
+const RIDE = ['car', 'jet', 'train', 'rail', 'bus'];     // souffles continus rangés avec les véhicules
+
 export class Audio {
-  constructor() { this.vol = .7; this.buf = {}; this.ear = { x: 0, y: 0, z: 0 }; }
+  constructor() { this.vol = .7; this.mix = {}; this.cat = ''; this.buf = {}; this.ear = { x: 0, y: 0, z: 0 }; }
 
   async start() {
     if (this.ctx) return this.ctx.resume();
@@ -36,6 +40,8 @@ export class Audio {
     this.master.connect(comp).connect(c.destination);
     const n = c.sampleRate * 2; this.noise = c.createBuffer(1, n, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     this.rev = c.createConvolver(); this.rev.buffer = this.impulse(1.5, 2.6); this.revGain = c.createGain(); this.revGain.gain.value = .3; this.rev.connect(this.revGain).connect(this.master);
+    this.bus = {}; this.send = {}; for (const [k] of MIX) { const b = this.bus[k] = c.createGain(), w = this.send[k] = c.createGain(); b.gain.value = w.gain.value = this.mix[k] ?? 1; b.connect(this.master); w.connect(this.rev); }
+    this.song(this.wantSong);
     try { await this.load(); } catch (e) { console.error('sons réels indisponibles', e); this.bank = null; }
     await Promise.all(Object.entries(SHOTS).filter(([k]) => k === 'frag' || !this.bank).flatMap(([k, s]) => [0, 1].map(async i => { (this.buf[k] ||= [])[i] = await this.render(s, false); if (k !== 'frag') (this.buf[k + '_s'] ||= [])[i] = await this.render(s, true); })));
   }
@@ -59,6 +65,16 @@ export class Audio {
   dry(id) { if (!this.bank) return this.click(2600, .2); this.play('mech', PISTOLS.includes(id) ? 'dry_pis' : 'dry', { g: .5, wet: .1 }); }
 
   setVolume(v) { this.vol = v; if (this.master) this.master.gain.value = v; }
+  // Range le prochain son dans une famille précise : audio.as('eng').tick(…)
+  as(k) { return new Proxy(this, { get: (t, n) => (...a) => { const p = t.cat; t.cat = k; try { return t[n](...a); } finally { t.cat = p; } } }); }
+  setMix(k, v) { this.mix[k] = v; if (this.bus) this.bus[k].gain.value = this.send[k].gain.value = v; }
+
+  // Musique du menu : public/mus/menu.*, lue en boucle au fil de l'eau (aucune limite de durée). Elle s'éteint en douceur dès qu'on quitte le menu.
+  song(on) {
+    this.wantSong = on; const c = this.ctx, f = this.songs?.menu; if (!c || !f) return; let m = this.menuSong;
+    if (!m) { if (!on) return; const e = document.createElement('audio'), g = c.createGain(); e.src = '/mus/' + encodeURIComponent(f); e.loop = true; e.preload = 'auto'; g.gain.value = 0; c.createMediaElementSource(e).connect(g).connect(this.bus.mus); m = this.menuSong = { e, g }; }
+    clearTimeout(m.off); m.g.gain.setTargetAtTime(on ? .5 : 0, c.currentTime, on ? .9 : .35); if (on) m.e.play().catch(() => {}); else m.off = setTimeout(() => m.e.pause(), 1800);
+  }
 
   impulse(len, pow) { const c = this.ctx, n = c.sampleRate * len | 0, b = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, pow) * (i < 400 ? i / 400 : 1); } return b; }
 
@@ -81,9 +97,10 @@ export class Audio {
   // Sortie spatialisée ; `solid` assourdit un son derrière un mur.
   out(pos, gain, ref = 4, solid = false, wet = .5) {
     const c = this.ctx, g = c.createGain(); g.gain.value = gain;
-    if (!pos) { g.connect(this.master); const w = c.createGain(); w.gain.value = wet; g.connect(w).connect(this.rev); return g; }
+    const k = this.cat || 'fx', bus = this.bus[k], rev = this.send[k];
+    if (!pos) { g.connect(bus); const w = c.createGain(); w.gain.value = wet; g.connect(w).connect(rev); return g; }
     const d = Math.hypot(pos.x - this.ear.x, pos.y - this.ear.y, pos.z - this.ear.z), p = c.createPanner(), f = c.createBiquadFilter(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = 1.05; p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z;
-    f.type = 'lowpass'; f.frequency.value = Math.max(500, 19000 * Math.exp(-d / 34)) * (solid ? .22 : 1); g.connect(f).connect(p).connect(this.master); const w = c.createGain(); w.gain.value = wet * Math.min(1, .35 + d / 40) / (1 + d / 18); f.connect(w).connect(this.rev); return g;
+    f.type = 'lowpass'; f.frequency.value = Math.max(500, 19000 * Math.exp(-d / 34)) * (solid ? .22 : 1); g.connect(f).connect(p).connect(bus); const w = c.createGain(); w.gain.value = wet * Math.min(1, .35 + d / 40) / (1 + d / 18); f.connect(w).connect(rev); return g;
   }
 
   shot(id, pos, sup, solid) {
@@ -110,8 +127,8 @@ export class Audio {
   }
 
   step(ground, pos, loud = 1) {
-    if (this.bank) { const k = GROUND[ground] || ground, soft = loud < .3; this.foot = !this.foot; return void this.play('steps', this.bank.steps[k] ? k : 'concrete', { pos, g: (pos ? 2.1 : .85) * Math.min(1.5, loud + .12), rate: soft ? .92 : 1, vary: .06, low: soft ? 1800 : 0, ref: 2.4, wet: pos ? .3 : .16, pan: pos ? 0 : this.foot ? .14 : -.14 }); }
-    const g = (pos ? 2.2 : .6) * loud, m = { snow: [1500, .16, 'bandpass', .9], sand: [900, .13, 'bandpass', .7], wet: [1300, .12, 'bandpass', .9], wood: [260, .09, 'lowpass', 1.5], metal: [620, .1, 'bandpass', 1.6], concrete: [420, .07, 'lowpass', 1.2] }[ground] || [420, .07, 'lowpass', 1.2];
+    if (this.bank) { const k = GROUND[ground] || ground, soft = loud < .3; this.foot = !this.foot; return void this.play('steps', this.bank.steps[k] ? k : 'concrete', { pos, g: (pos ? 1.05 : .3) * Math.min(1.5, loud + .12), rate: soft ? .92 : 1, vary: .06, low: soft ? 1800 : 0, ref: 2.4, wet: pos ? .3 : .16, pan: pos ? 0 : this.foot ? .14 : -.14 }); }
+    const g = (pos ? 1.1 : .22) * loud, m = { snow: [1500, .16, 'bandpass', .9], sand: [900, .13, 'bandpass', .7], wet: [1300, .12, 'bandpass', .9], wood: [260, .09, 'lowpass', 1.5], metal: [620, .1, 'bandpass', 1.6], concrete: [420, .07, 'lowpass', 1.2] }[ground] || [420, .07, 'lowpass', 1.2];
     this.tick({ f: m[0] * rand(.85, 1.15), d: m[1], g: g * m[3], type: m[2], q: ground === 'metal' ? 5 : .8, pos, ref: 2.2 }); if (ground === 'snow') this.tick({ f: 2600, d: .09, g: g * .4, at: .05, q: 1, pos, ref: 2.2 }); this.tick({ f: 110, d: .06, g: g * .9, type: 'lowpass', pos, ref: 2.2 });
   }
   // Glissade : frottement qui s'éteint avec la vitesse.
@@ -141,23 +158,23 @@ export class Audio {
   // Musique d'une danse, jouée depuis le danseur. `since` : secondes écoulées depuis son début, pour rester calé sur les gestes.
   music(id, pos, since) {
     if (!this.ctx) return null; const c = this.ctx, t0 = c.currentTime - since, h = { stop: () => { h.off = true; if (!h.g) return; h.g.gain.setTargetAtTime(0, c.currentTime, .06); h.s.stop(c.currentTime + .4); } };
-    ((this.tracks ||= {})[id] ||= this.track(id)).then(b => { if (h.off) return; const s = h.s = c.createBufferSource(), g = h.g = this.out(pos, .75, 3.2, false, .12); s.buffer = b; s.loop = true; s.connect(g); s.start(c.currentTime + .01, (c.currentTime + .01 - t0) % b.duration); }, e => console.error(e)); return h;
+    ((this.tracks ||= {})[id] ||= this.track(id)).then(b => { if (h.off) return; this.cat = 'dan'; const s = h.s = c.createBufferSource(), g = h.g = this.out(pos, .75, 3.2, false, .12); this.cat = ''; s.buffer = b; s.loop = true; s.connect(g); s.start(c.currentTime + .01, (c.currentTime + .01 - t0) % b.duration); }, e => console.error(e)); return h;
   }
 
   // Souffle continu (chute, turbines, orage) : créé au besoin, volume et timbre suivis en douceur.
   bed(id, g, f, type = 'bandpass', q = .6) {
-    if (!this.ctx) return; const c = this.ctx, l = this.on ||= {}; let b = l[id]; if (!b) { if (g < .003) return; const s = c.createBufferSource(), k = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; k.type = type; k.Q.value = q; k.frequency.value = f; a.gain.value = 0; s.connect(k).connect(a).connect(this.master); s.start(0, Math.random() * 1.9); b = l[id] = { s, k, a }; }
+    if (!this.ctx) return; const c = this.ctx, l = this.on ||= {}; let b = l[id]; if (!b) { if (g < .003) return; const s = c.createBufferSource(), k = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; k.type = type; k.Q.value = q; k.frequency.value = f; a.gain.value = 0; s.connect(k).connect(a).connect(this.bus[RIDE.includes(id) ? 'eng' : 'amb']); s.start(0, Math.random() * 1.9); b = l[id] = { s, k, a }; }
     b.a.gain.setTargetAtTime(g, c.currentTime, .15); if (g < .003) { b.s.stop(c.currentTime + 1); delete l[id]; } else b.k.frequency.setTargetAtTime(f, c.currentTime, .15);
   }
   // Moteur : deux oscillateurs filtrés, régime suivi en continu. `hov` : sifflement doux de la planche.
   engine(g, f, hov) {
-    if (!this.ctx) return; const c = this.ctx; let e = this.eng; if (!e) { if (g < .003) return; const a = c.createOscillator(), b = c.createOscillator(), m = c.createOscillator(), d = c.createGain(), k = c.createBiquadFilter(), v = c.createGain(); a.type = 'sawtooth'; b.type = 'square'; m.type = 'triangle'; d.gain.value = .45; k.type = 'lowpass'; k.Q.value = 1.1; v.gain.value = 0; const p = c.createGain(); p.gain.value = .7; a.connect(p); b.connect(p); m.connect(d).connect(p.gain); p.connect(k).connect(v).connect(this.master); for (const o of [a, b, m]) o.start(); e = this.eng = { a, b, m, k, v }; }
+    if (!this.ctx) return; const c = this.ctx; let e = this.eng; if (!e) { if (g < .003) return; const a = c.createOscillator(), b = c.createOscillator(), m = c.createOscillator(), d = c.createGain(), k = c.createBiquadFilter(), v = c.createGain(); a.type = 'sawtooth'; b.type = 'square'; m.type = 'triangle'; d.gain.value = .45; k.type = 'lowpass'; k.Q.value = 1.1; v.gain.value = 0; const p = c.createGain(); p.gain.value = .7; a.connect(p); b.connect(p); m.connect(d).connect(p.gain); p.connect(k).connect(v).connect(this.bus.eng); for (const o of [a, b, m]) o.start(); e = this.eng = { a, b, m, k, v }; }
     const t = c.currentTime; e.v.gain.setTargetAtTime(g, t, .08); if (g < .003) { for (const o of [e.a, e.b, e.m]) o.stop(t + .6); this.eng = null; return; } e.a.frequency.setTargetAtTime(hov ? f * 3 : f, t, .05); e.b.frequency.setTargetAtTime(hov ? f * 3.02 : f * .5, t, .05); e.m.frequency.setTargetAtTime(hov ? 5 : f * .25, t, .05); e.k.frequency.setTargetAtTime(hov ? 900 : 260 + f * 5, t, .06);
   }
   beds() { this.engine(0, 60); for (const id of Object.keys(this.on || {})) this.bed(id, 0, 400); }
 
   ambience(kind) {
-    this.stopAmbience(); if (!this.ctx || !kind) return; const c = this.ctx, g = this.amb = c.createGain(); g.gain.value = 0; g.gain.linearRampToValueAtTime(1, c.currentTime + 2); g.connect(this.master);
+    this.stopAmbience(); if (!this.ctx || !kind) return; const c = this.ctx, g = this.amb = c.createGain(); g.gain.value = 0; g.gain.linearRampToValueAtTime(1, c.currentTime + 2); g.connect(this.bus.amb);
     const bed = (type, f, q, v, lfo, depth) => { const s = c.createBufferSource(), k = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = .8; k.type = type; k.frequency.value = f; k.Q.value = q; a.gain.value = v; s.connect(k).connect(a).connect(g); s.start(); (g.src ||= []).push(s); if (lfo) { const o = c.createOscillator(), d = c.createGain(); o.frequency.value = lfo; d.gain.value = depth; o.connect(d).connect(k.frequency); o.start(); g.src.push(o); } };
     if (kind === 'desert') { bed('lowpass', 320, .6, .055, .07, 150); bed('bandpass', 900, .5, .008, .13, 300); }
     if (kind === 'night') { bed('highpass', 2400, .4, .03); bed('lowpass', 500, .4, .06, .05, 90); bed('bandpass', 5200, .7, .014); }
@@ -166,3 +183,5 @@ export class Audio {
   }
   stopAmbience() { if (this.amb) { for (const s of this.amb.src || []) s.stop(); this.amb.disconnect(); this.amb = null; } }
 }
+// Chaque méthode joue dans sa famille ; l'appel le plus extérieur l'emporte (un pas reste un pas même s'il est fait de petits bruits filtrés).
+for (const [k, , l] of MIX) for (const n of l) { const f = Audio.prototype[n]; Audio.prototype[n] = function (...a) { const p = this.cat; this.cat = p || k; try { return f.apply(this, a); } finally { this.cat = p; } }; }

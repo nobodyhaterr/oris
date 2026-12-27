@@ -58,8 +58,12 @@ class Gear:
         """Gare les engins au bord des routes et dans la campagne, jamais aux mêmes places."""
         w, d, used = self.world, self.data, []
 
+        trees = [(p["x"], p["z"]) for p in d["props"] if p["k"] in ("tree", "pine", "palm", "burnt", "rock")]
+
         def free(x, z, r):
             y = w.relief.h(x, z)
+            if any(abs(x - a) < 6 and abs(z - b) < 6 and math.hypot(x - a, z - b) < 6 for a, b in trees):
+                return None                                 # pas d'engin coincé sous les branches
             if y < .05 or abs(w.ground(x, z, y + 3) - y) > .02 or w.blocked(x, z, y, r + .5, 2.2) or any(math.hypot(x - a, z - b) < 13 for a, b in used):
                 return None
             if max(abs(w.relief.h(x + a, z + b) - y) for a, b in ((1.6, 0), (-1.6, 0), (0, 1.6), (0, -1.6))) > .5 or w.ray(x, y + .5, z, 0, 1, 0, 30) < 29:

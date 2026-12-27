@@ -1,4 +1,10 @@
-# Musiques des danses
+# Musiques
+
+## Musique du menu
+
+`menu.mp3` est la musique de fond du menu d'accueil. Pour mettre la tienne, remplace ce fichier par le tien en gardant le nom `menu` (`menu.mp3`, `menu.m4a`, `menu.ogg` ou `menu.wav`, 25 Mo au maximum). Elle tourne en boucle, sans limite de durée. Supprime le fichier pour un menu sans musique.
+
+## Musiques des danses
 
 Dépose ici un fichier audio par danse. Le jeu le lit en boucle à la place de sa propre musique, et tous les joueurs proches l'entendent.
 

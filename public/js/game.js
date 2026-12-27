@@ -83,7 +83,7 @@ export class Game {
   // Caméra extérieure autour d'un point, qui se rapproche devant un mur.
   outside(cam, x, y, z, yaw, pitch, dist, dt) {
     const o = this.orbit ||= { d: dist }, c = Math.cos(pitch), bx = Math.sin(yaw) * c, by = -Math.sin(pitch), bz = Math.cos(yaw) * c, free = Math.max(.35, Math.min(dist, this.world.physics.ray(x, y, z, bx, by, bz, dist + .35).t - .3));
-    o.d += (free - o.d) * (free < o.d ? 1 : Math.min(1, dt * 7)); cam.position.set(x + bx * o.d, Math.max(.2, y + by * o.d), z + bz * o.d); cam.rotation.set(pitch, yaw, 0, 'YXZ');
+    o.d += (free - o.d) * (free < o.d ? 1 : Math.min(1, dt * 7)); cam.position.set(x + bx * o.d, Math.max(.2, y + by * o.d), z + bz * o.d); cam.rotation.set(pitch, yaw, 0, 'YXZ'); this.world.U.uNear.value = o.d + 1.2;             // les feuilles entre la caméra et le personnage s'effacent
   }
   // Roue des danses : B ouvre, la souris choisit, un clic (ou relâcher B) valide.
   wheel(inp) {
@@ -97,7 +97,7 @@ export class Game {
   // ---- armes -----------------------------------------------------------
   get wd() { return this.app.W[this.cur]; }
   optic() { if (this.br) return this.br.optic(); const l = this.lo; return this.cur === 'knife' ? 'iron' : this.cur === l.p ? l.po : l.so; }
-  equip(id) { if (id === this.cur || !this.app.W[id]) return; this.prev = this.cur; this.cur = id; this.reload = 0; this.ready = .3; this.ads = false; this.app.vm.setGun(id, this.optic(), id === 'knife' ? 0 : this.lo.sup, this.lo.fin, this.app.S.ret, this.app.S.retc); this.app.audio.click(1500, .2); this.app.ui.weapon(this); }
+  equip(id) { if (id === this.cur || !this.app.W[id]) return; this.prev = this.cur; this.cur = id; this.reload = 0; this.ready = .3; this.ads = false; this.app.vm.setGun(id, this.optic(), id === 'knife' ? 0 : this.lo.sup, this.lo.fin, this.app.S.ret, this.app.S.retc, this.app.skinOf(id)); this.app.audio.click(1500, .2); this.app.ui.weapon(this); }
   spawnMe(m) {
     const S = this.app.S; this.me.lo = this.lo = m.lo; this.me.al = 1; this.body.spawn(m.x, m.y, m.z, m.yaw); this.alive = true; this.hp = 100; this.nade = 2; this.cur = null; this.cd = 0; this.killer = null; this.corpse?.dispose(); this.corpse = null; this.burst = 0;
     this.ammo = {}; for (const w of [m.lo.p, m.lo.s]) if (w !== 'knife') this.ammo[w] = [this.app.W[w].mag, this.app.W[w].reserve]; this.app.vm.setLook(S.look); this.equip(m.lo.p); this.app.ui.spawned(this); this.app.input.clear();

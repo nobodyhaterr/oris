@@ -72,7 +72,7 @@ export class World {
 
   // Lumière précalculée (tools/bake.mjs) : image pour les surfaces planes, valeurs par sommet pour les objets, volume de sondes pour les soldats.
   async fetchLight(id) {
-    this.U = { uLm: { value: null }, uSunMap: { value: null }, uLk: { value: 1 }, uBk: { value: 1 }, uOpen: { value: 1 / this.sky.open }, uLift: { value: this.map.relief ? this.sky.open * .5 : 1e-4 }, uFloor: { value: this.sky.open * (this.map.sky === 'night' ? .55 : .03) }, uNoise: { value: noiseMap() }, uTime: { value: 0 }, uIce: { value: new THREE.Vector4(...(this.map.ice || [0, 0, 1, 1])) }, uDom: { value: new THREE.Vector3(this.sunDir.x * .35, .7, this.sunDir.z * .35) } };
+    this.U = { uNear: { value: 0 }, uLm: { value: null }, uSunMap: { value: null }, uLk: { value: 1 }, uBk: { value: 1 }, uOpen: { value: 1 / this.sky.open }, uLift: { value: this.map.relief ? this.sky.open * .5 : 1e-4 }, uFloor: { value: this.sky.open * (this.map.sky === 'night' ? .55 : .03) }, uNoise: { value: noiseMap() }, uTime: { value: 0 }, uIce: { value: new THREE.Vector4(...(this.map.ice || [0, 0, 1, 1])) }, uDom: { value: new THREE.Vector3(this.sunDir.x * .35, .7, this.sunDir.z * .35) } };
     try {
       const [b, lm, sm] = await Promise.all([fetch(`/lm/${id}.bin`).then(r => { if (!r.ok) throw new Error('lumière absente'); return r.arrayBuffer(); }), image(`/lm/${id}.webp`), image(`/lm/${id}_s.webp`)]), d = new DataView(b), n = d.getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); let o = 4 + n;
       this.L = { ...h, prop: new Uint8Array(b, o, h.nv * 4), vol: this.unroll(new Uint8Array(b, o + h.nv * 4), h.vol0) }; this.U.uLm.value = lm; this.U.uSunMap.value = sm; this.U.uLk.value = h.k; this.U.uBk.value = h.pk; this.disposables.push(lm, sm);
@@ -267,7 +267,7 @@ export class World {
     out[3] = Math.min(1, (out[0] + out[1] + out[2]) / 3 / this.sky.open); out[7] = s[13] / tot; return out;
   }
 
-  update(t) { this.U.uTime.value = t % 600; }
+  update(t) { this.U.uTime.value = t % 600; this.U.uNear.value = 0; }
 
   dispose() { this.gone = true; for (const d of this.disposables) d.dispose(); this.env.dispose(); this.sun.shadow.map?.dispose(); this.cache?.dispose(); this.skyU.sky.value?.dispose(); }
 }

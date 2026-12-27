@@ -51,8 +51,8 @@ def lan_ips():
         return sorted(i for i in ips if not i.startswith("127."))
 
 
-# Musiques déposées dans public/mus, une par danse. Sans fichier, le jeu garde sa propre musique.
-SONGS = {"floss": "floss", "fresh": "fresh", "billy": "billy", "billybounce": "billy", "justice": "justice", "orangejustice": "justice", "hips": "hips", "dehanche": "hips", "rage": "rage"}
+# Musiques déposées dans public/mus : une par danse (sans fichier, le jeu garde sa propre musique) et celle du menu.
+SONGS = {"menu": "menu", "floss": "floss", "fresh": "fresh", "billy": "billy", "billybounce": "billy", "justice": "justice", "orangejustice": "justice", "hips": "hips", "dehanche": "hips", "rage": "rage"}
 
 
 def songs():
@@ -60,7 +60,7 @@ def songs():
     for f in sorted(os.listdir(d)) if os.path.isdir(d) else ():
         a, ext = os.path.splitext(f)
         k = SONGS.get(re.sub("[^a-z]", "", unicodedata.normalize("NFD", a.lower())))
-        if k and ext.lower() in (".mp3", ".m4a", ".ogg", ".wav") and os.path.getsize(os.path.join(d, f)) < 12e6:
+        if k and ext.lower() in (".mp3", ".m4a", ".ogg", ".wav") and os.path.getsize(os.path.join(d, f)) < (25e6 if k == "menu" else 12e6):
             out.setdefault(k, f)
     return out
 

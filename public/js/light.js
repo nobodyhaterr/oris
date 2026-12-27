@@ -78,6 +78,7 @@ export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, s
 #ifdef USE_MAP
   vec4 tC = texture2D( map, vMapUv );
   #ifdef LEAF
+    if ( uNear > .0 ) { float nd = length( vViewPosition ); if ( nd < uNear && fract( dot( floor( gl_FragCoord.xy ), vec2( .7548777, .5698403 ) ) ) > ( nd - uNear * .62 ) / ( uNear * .38 ) ) discard; }
     { vec2 lx = dFdx( vMapUv ) * 512.0, ly = dFdy( vMapUv ) * 512.0; tC.a *= 1.0 + max( 0.0, .5 * log2( max( dot( lx, lx ), dot( ly, ly ) ) ) ) * .3; }
   #endif
   #ifdef USE_NORMALMAP
@@ -134,7 +135,7 @@ export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, s
   reflectedLight.indirectDiffuse = material.diffuseColor * gi; reflectedLight.indirectSpecular *= min( 1.0, dot( gi, vec3( .3333 ) ) * uOpen );`);
     if (leaf) f = f.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
     if (sun) f = f.replace('#include <lights_fragment_begin>', 'float bSun = vBk.a * texture2D( uSunMap, vLm ).r;\n' + only('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= bSun;'));
-    sh.fragmentShader = D + (zone ? 'varying vec2 vZo; uniform vec4 uIce;\n' : '') + 'varying vec2 vLm; varying vec4 vBk; uniform sampler2D uLm, uNoise, uSunMap, uPc, uPn; uniform float uLk, uOpen, uFloor, uLift; uniform vec3 uDom; uniform vec4 uMac;\n' + f;
+    sh.fragmentShader = D + (zone ? 'varying vec2 vZo; uniform vec4 uIce;\n' : '') + 'varying vec2 vLm; varying vec4 vBk; uniform sampler2D uLm, uNoise, uSunMap, uPc, uPn; uniform float uLk, uOpen, uFloor, uLift, uNear; uniform vec3 uDom; uniform vec4 uMac;\n' + f;
   };
   mat.customProgramCacheKey = () => 'land' + D;
   return mat;
