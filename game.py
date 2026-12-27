@@ -110,6 +110,18 @@ class Socket:
 # ==========================================================================
 #  Joueurs
 # ==========================================================================
+FAMILIES = "pixel marbre bonbon carbone relief damas kintsugi givre arcade magma foudre abysse nebuleuse dragon seraphin".split()
+SKIN = "(%s)(\\.[1-3])?" % "|".join(FAMILIES)
+
+
+def bot_card(b, r=random):
+    """Skins et niveau d'un bot : le plus souvent rien, parfois une belle collection."""
+    b.card = {"lv": r.randint(1, 48), "rk": r.choices(range(12), [6, 6, 6, 5, 5, 4, 4, 3, 2, 1, .6, .3])[0], "ti": ""}
+    if r.random() < .55:
+        f = r.choice(FAMILIES) + r.choice(["", ".1", ".2", ".3"])
+        b.sk = {w: f for w in WEAPONS}
+
+
 class Player:
     n = 0
     tall = 2.9                       # hauteur tolérée au contrôle des tirs
@@ -119,6 +131,7 @@ class Player:
         self.id = Player.n
         self.name, self.sock = name, sock
         self.look, self.room, self.brain = {}, None, None
+        self.sk, self.card = {}, {"lv": 1, "rk": 0, "ti": ""}       # skins par arme ; carte de joueur (niveau, rang, titre)
         self.lo = {"p": "m4", "po": "reddot", "s": "glock", "so": "iron", "g": "frag", "sup": 0, "fin": 0}
         self.team = 0
         self.x = self.y = self.z = self.yaw = self.pitch = 0.0
@@ -143,7 +156,7 @@ class Player:
         return self.y + (1.12 if self.fl & CROUCH else .75 if self.fl & SLIDE else 1.62)
 
     def info(self):
-        o = {"id": self.id, "n": self.name, "tm": self.team, "look": self.look, "lo": self.lo, "bot": 1 if self.brain else 0,
+        o = {"id": self.id, "n": self.name, "tm": self.team, "look": self.look, "lo": self.lo, "sk": self.sk, "cd": self.card, "bot": 1 if self.brain else 0,
              "k": self.k, "d": self.d, "a": self.a, "s": self.score, "al": 1 if self.alive else 0}
         if self.dance:
             o["em"] = [self.dance[0], round(now() - self.dance[1], 2)]
@@ -166,6 +179,13 @@ class Player:
         self.lo["g"] = "smoke" if d.get("g") == "smoke" else "frag"
         self.lo["sup"] = 1 if d.get("sup") else 0
         self.lo["fin"] = int(num(d.get("fin"), 0, 9))
+
+    def set_card(self, sk, d):
+        """Skins et carte de joueur : décoratif, donc seulement mis en forme avant d'être montré aux autres."""
+        if isinstance(sk, dict):
+            self.sk = {w: v for w, v in list(sk.items())[:24] if w in WEAPONS and isinstance(v, str) and re.fullmatch(SKIN, v)}
+        if isinstance(d, dict):
+            self.card = {"lv": int(num(d.get("lv"), 1, 999, 1)), "rk": int(num(d.get("rk"), 0, 11)), "ti": clean(d.get("ti", ""), 24)}
 
     def set_look(self, d):
         if isinstance(d, dict):
@@ -261,6 +281,7 @@ class Room:
             pr = random.choices(PRIM, [{"Fusil d'assaut": 5, "Pistolet-mitrailleur": 4}.get(WEAPONS[k]["cls"], 2) for k in PRIM])[0]
             b.set_loadout({"p": pr, "po": random.choice(WEAPONS[pr]["optics"]), "s": random.choice(SEC), "g": random.choice(["frag", "frag", "smoke"]),
                            "sup": random.random() < .2, "fin": random.randint(0, 5)})
+            bot_card(b)
             self.add(b)
         elif len(bots) > want:
             self.remove(bots[-1])

@@ -6,6 +6,7 @@ import { Effects } from './effects.js';
 import { OPTICS } from './guns.js';
 import { DANCE } from './dances.js';
 import { Royale, optic } from './royale.js';
+import { shot as skinShot, kill as skinKill, draw as skinDraw } from './skinsound.js';
 
 const V3 = THREE.Vector3, rad = THREE.MathUtils.degToRad, wrap = a => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ro = new V3(), rd = new V3(), tmp = new V3(), nor = new V3(), ball = new THREE.Sphere(new V3(), 1.5), proj = new THREE.Matrix4();
@@ -15,8 +16,8 @@ class Entity {
   dance(id, since = 0) { this.em = id && DANCE[id] ? { id, at: performance.now() / 1000 - since } : null; this.tune?.stop(); this.tune = null; }
   set(info) { this.info = info; if (this.sol) this.sol.setLook(info.look); }
   ensure() { if (!this.sol) { this.sol = new Soldier(this.info.look, { low: true, cheap: this.g.app.q.cheap }); this.g.world.scene.add(this.sol.root); } return this.sol; }
-  gun(w) { if (this.g.br) { this.w = w; return this.ensure().setGun(w, optic(this.g.app.W, w), 0, 0); } const lo = this.info.lo, main = w === lo.p; this.w = w; this.ensure().setGun(w, w === 'knife' ? 'iron' : main ? lo.po : lo.so, w === 'knife' ? 0 : lo.sup, lo.fin); }
-  spawn(m) { this.info.lo = m.lo; this.buf.length = 0; this.alive = true; this.dance(); this.ensure().revive(); this.gun(m.lo.p); this.pos.set(m.x, m.y, m.z); this.yaw = m.yaw; this.sol.root.visible = true; this.sol.root.position.copy(this.pos); }
+  gun(w) { if (this.g.br) { this.w = w; return this.ensure().setGun(w, optic(this.g.app.W, w), 0, 0, this.info.sk?.[w]); } const lo = this.info.lo, main = w === lo.p; this.w = w; this.ensure().setGun(w, w === 'knife' ? 'iron' : main ? lo.po : lo.so, w === 'knife' ? 0 : lo.sup, lo.fin, this.info.sk?.[w]); }
+  spawn(m) { this.info.lo = m.lo; this.buf.length = 0; this.alive = true; this.dance(); this.ensure().revive(); this.g.fx.fin.forget(this.sol); this.gun(m.lo.p); this.pos.set(m.x, m.y, m.z); this.yaw = m.yaw; this.sol.root.visible = true; this.sol.root.position.copy(this.pos); }
   // Vrai si au moins un point autour du soldat est visible depuis la caméra (marge de 0,75 m).
   peek(c) {
     const p = this.pos, dx = p.x - c.x, dz = p.z - c.z, l = Math.hypot(dx, dz) || 1, sx = -dz / l * .75, sz = dx / l * .75, o = this.g.world.occ;
@@ -97,7 +98,7 @@ export class Game {
   // ---- armes -----------------------------------------------------------
   get wd() { return this.app.W[this.cur]; }
   optic() { if (this.br) return this.br.optic(); const l = this.lo; return this.cur === 'knife' ? 'iron' : this.cur === l.p ? l.po : l.so; }
-  equip(id) { if (id === this.cur || !this.app.W[id]) return; this.prev = this.cur; this.cur = id; this.reload = 0; this.ready = .3; this.ads = false; this.app.vm.setGun(id, this.optic(), id === 'knife' ? 0 : this.lo.sup, this.lo.fin, this.app.S.ret, this.app.S.retc, this.app.skinOf(id)); this.app.audio.click(1500, .2); this.app.ui.weapon(this); }
+  equip(id) { if (id === this.cur || !this.app.W[id]) return; this.prev = this.cur; this.cur = id; this.reload = 0; this.ready = .3; this.ads = false; this.app.vm.setGun(id, this.optic(), id === 'knife' ? 0 : this.lo.sup, this.lo.fin, this.app.S.ret, this.app.S.retc, this.app.skinOf(id)); this.app.audio.click(1500, .2); skinDraw(this.app.audio, this.app.skinOf(id)); this.app.ui.weapon(this); }
   spawnMe(m) {
     const S = this.app.S; this.me.lo = this.lo = m.lo; this.me.al = 1; this.body.spawn(m.x, m.y, m.z, m.yaw); this.alive = true; this.hp = 100; this.nade = 2; this.cur = null; this.cd = 0; this.killer = null; this.corpse?.dispose(); this.corpse = null; this.burst = 0;
     this.ammo = {}; for (const w of [m.lo.p, m.lo.s]) if (w !== 'knife') this.ammo[w] = [this.app.W[w].mag, this.app.W[w].reserve]; this.app.vm.setLook(S.look); this.equip(m.lo.p); this.app.ui.spawned(this); this.app.input.clear();
@@ -115,15 +116,15 @@ export class Game {
     const w = this.wd, id = this.cur, A = this.app, vm = A.vm, b = this.body, ads = vm.ads > .75, a = this.ammo[id];
     if (id === 'knife') return this.stab(); if (a[0] <= 0) { A.audio.dry(id); this.cd = .25; if (a[1] > 0) this.startReload(); return; }
     this.shotAt = performance.now() / 1000; if (w.proj) return this.br?.launch(w, id);
-    a[0]--; this.br?.sync(); this.cd += 60 / w.rpm; this.burst++; const ends = [], hits = [], mv = Math.min(1, b.speed / 5), base = ads ? w.ads + mv * .5 : w.hip * (b.crouch ? .72 : 1) * (1 + mv * .55 + (b.ground ? 0 : 1.1)) + this.spread, sp = rad(base) * (w.pellets > 1 && !ads ? 1 : .8);
+    a[0]--; this.br?.sync(); this.cd += 60 / w.rpm; this.burst++; const skin = A.skinOf(id), ends = [], hits = [], mv = Math.min(1, b.speed / 5), base = ads ? w.ads + mv * .5 : w.hip * (b.crouch ? .72 : 1) * (1 + mv * .55 + (b.ground ? 0 : 1.1)) + this.spread, sp = rad(base) * (w.pellets > 1 && !ads ? 1 : .8);
     ro.copy(b.cam); const X = new V3(1, 0, 0).applyQuaternion(b.quat), Y = new V3(0, 1, 0).applyQuaternion(b.quat), mz = this.scoped ? b.cam.clone().addScaledVector(b.dir, 4).addScaledVector(Y, -.12) : this.muzzle();
     for (let i = 0; i < w.pellets; i++) {
       const q = Math.random() * 6.283, s = Math.tan(sp) * Math.sqrt(Math.random()); rd.copy(b.dir).addScaledVector(X, Math.cos(q) * s).addScaledVector(Y, Math.sin(q) * s).normalize(); const r = this.trace(ro, rd, 220), p = new V3().copy(ro).addScaledVector(rd, r.t); ends.push([+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)]);
-      if (r.ent) { hits.push([r.ent.id, r.part, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)]); this.wound(r.ent, p, rd); } else if (r.any) { const m = r.m === 'ground' ? this.surface(p.x, p.z) : r.m; this.fx.impact(p, r.n, m); if (i < 2) A.audio.impact(m, p); } if (i % 3 === 0 && this.burst % (w.auto ? 2 : 1) === 0 || w.pellets > 1) this.fx.tracer(mz, p);
+      if (r.ent) { hits.push([r.ent.id, r.part, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)]); this.wound(r.ent, p, rd); } else if (r.any) { const m = r.m === 'ground' ? this.surface(p.x, p.z) : r.m; this.fx.impact(p, r.n, m, false, skin); if (i < 2) A.audio.impact(m, p); } if (i % 3 === 0 && this.burst % (w.auto ? 2 : 1) === 0 || w.pellets > 1) this.fx.tracer(mz, p, skin);
     }
     A.net.send({ t: 'f', w: id, o: [+ro.x.toFixed(3), +ro.y.toFixed(3), +ro.z.toFixed(3)], e: ends, h: hits });
     const k = (ads ? 1 : .8) * (b.crouch ? .78 : 1), grow = w.auto ? Math.min(1.25, .7 + this.burst * .07) : 1; b.kick(rad(w.kick) * k * grow, rad(w.side) * k * (Math.sin(this.burst * .9 + 1) * .9 + (Math.random() - .5)));
-    this.spread = Math.min(w.hip * .9, this.spread + w.hip * .16); vm.fire(w); this.shake = Math.max(this.shake, w.kick * .06); A.audio.shot(id, null, this.lo.sup && id !== 'm870'); if (!this.lo.sup) this.fx.light(mz.clone().addScaledVector(b.dir, .4), 9, 10); const bolt = w.bolt || w.pump; if (bolt) A.audio.mech(id, 2, w.bolt ? .3 : .2);
+    this.spread = Math.min(w.hip * .9, this.spread + w.hip * .16); vm.fire(w); this.shake = Math.max(this.shake, w.kick * .06); A.audio.shot(id, null, this.lo.sup && id !== 'm870'); skinShot(A.audio, skin, null, this.lo.sup); if (!this.lo.sup) this.fx.light(mz.clone().addScaledVector(b.dir, .4), 9, 10); const bolt = w.bolt || w.pump; if (bolt) A.audio.mech(id, 2, w.bolt ? .3 : .2);
     this.later(bolt ? .3 : 0, () => { if (!vm.eject || this.scoped) return; const p = vm.eject.clone().add(b.cam).addScaledVector(b.dir, .22).addScaledVector(X, vm.ads * .09); this.fx.shell(p, new V3().copy(X).multiplyScalar(rnd(1.4, 2.6)).addScaledVector(Y, rnd(1, 2.2)).addScaledVector(b.dir, rnd(-.6, .2))); }); A.ui.weapon(this);
     if (a[0] === 0 && a[1] > 0) this.later(.28, () => this.alive && this.startReload());
   }
@@ -190,7 +191,7 @@ export class Game {
         const seen = new Set(); for (const [id, k, x, y, z] of m.g || []) { seen.add(id); let n = this.nades.get(id); if (!n) { n = nadeMesh(k); n.position.set(x, y, z); n.to = new V3(); this.world.scene.add(n); this.nades.set(id, n); } n.to.set(x, y, z); } for (const [id, n] of this.nades) if (!seen.has(id)) { n.parent.remove(n); this.nades.delete(id); } if (m.d) this.pts = m.d; break; }
       case 'sp': if (m.id === this.you) this.spawnMe(m); else { const e = this.ents.get(m.id); if (e) { e.info.al = 1; e.at = now; e.air = 0; e.spawn(m); } } break;
       case 'f': { const e = this.ents.get(m.id); if (!e?.sol || !e.alive) break; if (m.w !== e.w) e.gun(m.w); e.sol.shot(); e.shotAt = now; const w = m.w, z = e.sol.muzzle.clone(), sup = e.info.lo.sup && w !== 'knife', c = A.cam.position; if (w === 'knife') break; if (z.lengthSq() < .01 || !e.vis) z.set(e.pos.x - Math.sin(e.yaw) * .7, e.pos.y + (e.fl & FL.CROUCH ? 1 : 1.4), e.pos.z - Math.cos(e.yaw) * .7);
-        const solid = !this.world.physics.clear(c.x, c.y, c.z, z.x, z.y, z.z, .5); A.audio.shot(w, z, sup, solid); if (!sup) { this.fx.flash(z, .5, false); this.fx.light(new V3(z.x - Math.sin(e.yaw) * .8, z.y + .15, z.z - Math.cos(e.yaw) * .8), 8); } m.e.forEach((q, i) => { const p = new V3(...q); this.fx.tracer(z, p); rd.copy(p).sub(z); const L = rd.length(); rd.divideScalar(L || 1); const h = this.world.physics.ray(z.x, z.y, z.z, rd.x, rd.y, rd.z, L + .3); if (h.any && Math.abs(h.t - L) < .4) { const mt = h.m === 'ground' ? this.surface(p.x, p.z) : h.m; nor.set(h.nx, h.ny, h.nz); this.fx.impact(p, nor, mt); if (i < 2 && p.distanceTo(c) < 22) A.audio.impact(mt, p); } const k = clamp(tmp.copy(c).sub(z).dot(rd), 0, L), cl = z.clone().addScaledVector(rd, k); if (i < 2 && k > 4 && this.foe(e.info) && cl.distanceTo(c) < 2.2) A.audio.whiz(cl); }); break; }
+        const solid = !this.world.physics.clear(c.x, c.y, c.z, z.x, z.y, z.z, .5); A.audio.shot(w, z, sup, solid); const skin = e.info.sk?.[w]; skinShot(A.audio, skin, z, sup, solid); if (!sup) { this.fx.flash(z, .5, false); this.fx.light(new V3(z.x - Math.sin(e.yaw) * .8, z.y + .15, z.z - Math.cos(e.yaw) * .8), 8); } m.e.forEach((q, i) => { const p = new V3(...q); this.fx.tracer(z, p, skin); rd.copy(p).sub(z); const L = rd.length(); rd.divideScalar(L || 1); const h = this.world.physics.ray(z.x, z.y, z.z, rd.x, rd.y, rd.z, L + .3); if (h.any && Math.abs(h.t - L) < .4) { const mt = h.m === 'ground' ? this.surface(p.x, p.z) : h.m; nor.set(h.nx, h.ny, h.nz); this.fx.impact(p, nor, mt, false, skin); if (i < 2 && p.distanceTo(c) < 22) A.audio.impact(mt, p); } const k = clamp(tmp.copy(c).sub(z).dot(rd), 0, L), cl = z.clone().addScaledVector(rd, k); if (i < 2 && k > 4 && this.foe(e.info) && cl.distanceTo(c) < 2.2) A.audio.whiz(cl); }); break; }
       case 'hurt': this.hp = m.hp; A.audio.hurt(); if (m.by === this.you) { ui.hurt(null, m.d); ui.hp(m.hp); this.shake = Math.max(this.shake, .4); break; } ui.hurt(Math.atan2(-(m.x - this.body.p.x), -(m.z - this.body.p.z)), m.d); this.shake = Math.max(this.shake, .5 + m.d * .012); ui.hp(m.hp); break;
       case 'hp': this.hp = m.hp; ui.hp(m.hp); break;
       case 'hit': A.audio.hit(m.h, m.k); ui.hit(m.h, m.k); break;
@@ -218,7 +219,7 @@ export class Game {
     else { const e = this.ents.get(m.v); if (e) e.dance(); if (e?.sol) { e.alive = false; e.sol.dead || this.die(e.sol, m, e.yaw); } }
     if (m.by === this.you && m.v !== this.you) { const now = performance.now() / 1000; this.multi = now - (this.lastK || -9) < 4.5 ? (this.multi || 1) + 1 : 1; this.lastK = now; A.ui.kill(v, m, this.multi); }
   }
-  die(s, m, yaw) { const l = Math.hypot(m.x, m.z) || 1, x = m.x / l, z = m.z / l, c = Math.cos(yaw), n = Math.sin(yaw); s.die(x * c - z * n || .01, x * n + z * c); }
+  die(s, m, yaw) { const l = Math.hypot(m.x, m.z) || 1, x = m.x / l, z = m.z / l, sk = m.v === m.by ? '' : m.by === this.you ? this.app.skinOf(m.w) : this.info(m.by)?.sk?.[m.w]; if (sk && this.app.W[m.w]) { const p = s.root.position.clone(), me = m.by === this.you, far = p.distanceTo(this.app.cam.position); if (far < 90) { this.fx.fin.play(sk, s, p, { x, z }); if (me || far < 40) skinKill(this.app.audio, sk, me && far < 12 ? null : p); } } const c = Math.cos(yaw), n = Math.sin(yaw); s.die(x * c - z * n || .01, x * n + z * c); }
 }
 const STILL = { down: () => false, k: new Set(), hit: new Set(), pad: false };
 const rnd = (a, b) => a + Math.random() * (b - a), turn = new THREE.Quaternion(), YAX = new V3(0, 1, 0);

@@ -1,6 +1,8 @@
 // Particules, impacts, traçantes, douilles, explosions, fumigènes et météo.
 import * as THREE from 'three';
 import { sprite } from './textures.js';
+import { SKINS } from './skins.js';
+import { Finishers } from './finish.js';
 
 const rand = (a, b) => a + Math.random() * (b - a), V = new THREE.Vector3(), W = new THREE.Vector3(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), S = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
 
@@ -39,7 +41,7 @@ class Cloud {
 }
 
 // couleur de poussière par matière
-const DUST = { grass: [.3, .27, .17], water: [.75, .82, .86], sand: [.62, .5, .34], plaster: [.72, .64, .52], brick: [.5, .32, .22], concrete: [.5, .5, .48], snow: [.9, .94, 1], wood: [.4, .28, .16], rock: [.42, .43, .46], ground: [.6, .5, .36], paving: [.55, .5, .42], tile: [.6, .58, .52], asphalt: [.2, .2, .22] };
+const AMBER = new THREE.Color(5, 3.2, 1.3), DUST = { grass: [.3, .27, .17], water: [.75, .82, .86], sand: [.62, .5, .34], plaster: [.72, .64, .52], brick: [.5, .32, .22], concrete: [.5, .5, .48], snow: [.9, .94, 1], wood: [.4, .28, .16], rock: [.42, .43, .46], ground: [.6, .5, .36], paving: [.55, .5, .42], tile: [.6, .58, .52], asphalt: [.2, .2, .22] };
 
 export class Effects {
   constructor(world, opt) {
@@ -48,16 +50,16 @@ export class Effects {
     for (const c of [this.puff, this.spark]) { c.m.uniforms.fogC.value.copy(s.fog.color); c.m.uniforms.fogD.value = s.fog.density; }
     this.smokes = []; this.holes = this.inst(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, map: sprite(64, (c, n) => { const g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); g.addColorStop(0, 'rgba(8,7,6,1)'); g.addColorStop(.26, 'rgba(12,10,9,.95)'); g.addColorStop(.42, 'rgba(60,54,48,.5)'); g.addColorStop(1, 'rgba(90,84,76,0)'); c.fillStyle = g; c.fillRect(0, 0, n, n); }) }), 240);
     this.scorch = this.inst(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, map: sprite(128, (c, n) => { const g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); g.addColorStop(0, 'rgba(6,5,5,.9)'); g.addColorStop(.5, 'rgba(14,12,11,.5)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, n, n); }) }), 16);
-    const tg = new THREE.BoxGeometry(1, 1, 1); tg.translate(0, 0, .5); this.tr = this.inst(tg, new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3.2, 1.3), transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false }), 64); this.trs = [];
+    const tg = new THREE.BoxGeometry(1, 1, 1); tg.translate(0, 0, .5); this.tr = this.inst(tg, new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1), transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false }), 64); this.trs = [];
     this.sh = this.inst(new THREE.CylinderGeometry(.0055, .0055, .03, 7), new THREE.MeshStandardMaterial({ color: '#d2a24a', metalness: .9, roughness: .35 }), 48); this.shells = [];
     this.lights = Array.from({ length: opt.lights || 3 }, () => { const l = new THREE.PointLight('#ffb765', 0, 13, 1.8); s.add(l); return l; }); this.li = 0;
     const ft = this.ft = flashTex(); this.flashes = Array.from({ length: 10 }, () => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: ft, color: new THREE.Color(3, 2.6, 2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); m.visible = false; s.add(m); return m; }); this.fi = 0;
     // taches d'ombre sous les soldats quand les ombres animées sont coupées
     this.blob = this.inst(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, opacity: this.sky === 'night' ? .55 : .5, map: sprite(64, (c, n) => { const g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); g.addColorStop(0, 'rgba(0,0,0,.95)'); g.addColorStop(.45, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, n, n); }) }), 20); this.blob.count = 0;
     this.holes.count = this.scorch.count = 0; this.tr.visible = this.sh.visible = false;
-    this.weather(opt); this.mine = s.children.slice(n0);
+    this.weather(opt); this.mine = s.children.slice(n0); this.fin = new Finishers(this);
   }
-  dispose() { for (const o of this.mine) { const m = o.material; o.removeFromParent(); o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); m?.map?.dispose(); m?.uniforms?.map?.value?.dispose?.(); m?.dispose?.(); } this.wu.roof.value.dispose(); }
+  dispose() { this.fin.dispose(); for (const o of this.mine) { const m = o.material; o.removeFromParent(); o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); m?.map?.dispose(); m?.uniforms?.map?.value?.dispose?.(); m?.dispose?.(); } this.wu.roof.value.dispose(); }
 
   blobs(list) { if (!list.length) { this.blob.count = 0; return; } Q.setFromUnitVectors(Z, UP); let i = 0; for (const p of list) if (i < 20) this.blob.setMatrixAt(i++, M.compose(V.set(p.x, p.y + .025, p.z), Q, S.setScalar(1.15))); this.blob.count = i; this.blob.instanceMatrix.needsUpdate = true; }
 
@@ -67,9 +69,12 @@ export class Effects {
 
   flash(p, size = .5, lit = true) { const f = this.flashes[this.fi = (this.fi + 1) % 10]; f.position.copy(p); f.scale.setScalar(size * rand(.8, 1.2)); f.material.rotation = Math.random() * 6; f.visible = true; f.life = .045; if (lit) this.light(p, 26 * (this.sky === 'night' ? 1 : .8)); }
 
-  tracer(a, b) { const d = a.distanceTo(b); if (d < 3) return; if (this.trs.length > 60) this.trs.shift(); this.trs.push({ a: a.clone(), d: V.copy(b).sub(a).normalize().clone(), L: d, t: Math.min(2, d * .1) }); }
+  tracer(a, b, skin) { const d = a.distanceTo(b); if (d < 3) return; if (this.trs.length > 60) this.trs.shift(); this.trs.push({ c: this.tint(skin), a: a.clone(), d: V.copy(b).sub(a).normalize().clone(), L: d, t: Math.min(2, d * .1) }); }
 
-  impact(p, n, m, quiet) {
+  // Couleur lumineuse d'une collection : balles traçantes et étincelles d'impact.
+  tint(skin) { const K = SKINS[skin]; if (!K || K.r < 2 && !K.glow.some(v => v > .1)) return AMBER; return K.ray ||= new THREE.Color(K.glow[0] * 5 + .15, K.glow[1] * 5 + .15, K.glow[2] * 5 + .15); }
+  impact(p, n, m, quiet, skin) {
+    if (skin && SKINS[skin]?.r > 1) { const c = this.tint(skin); for (let i = 0; i < 8; i++) this.spark.add(p.x + n.x * .03, p.y + n.y * .03, p.z + n.z * .03, n.x * rand(.5, 3.4) + rand(-1.6, 1.6), n.y * rand(.5, 3.4) + rand(-.6, 2.4), n.z * rand(.5, 3.4) + rand(-1.6, 1.6), rand(.2, .55), .045, .008, c.r, c.g, c.b, 1, 5, 1.5); this.spark.add(p.x + n.x * .05, p.y + n.y * .05, p.z + n.z * .05, 0, 0, 0, .16, .12, .5, c.r * .5, c.g * .5, c.b * .5, .8); }
     const met = ['metal', 'corrugated', 'panel', 'glass'].includes(m), c = DUST[m === 'ground' ? this.world.map.ground.m : m] || DUST.concrete, L = this.shade;
     if (met) for (let i = 0; i < 9; i++) this.spark.add(p.x, p.y, p.z, n.x * rand(1, 5) + rand(-2.4, 2.4), n.y * rand(1, 5) + rand(-1, 3.4), n.z * rand(1, 5) + rand(-2.4, 2.4), rand(.12, .4), .035, .01, 4, 2.4, .9, 1, 9);
     for (let i = 0; i < (met ? 2 : 5); i++) this.puff.add(p.x + n.x * .04, p.y + n.y * .04, p.z + n.z * .04, n.x * rand(.4, 2.2) + rand(-.4, .4), n.y * rand(.4, 2.2) + rand(0, .7), n.z * rand(.4, 2.2) + rand(-.4, .4), rand(.35, .9), .08, rand(.3, .7), c[0] * L, c[1] * L, c[2] * L, met ? .25 : .55, .6, 3);
@@ -126,10 +131,10 @@ export class Effects {
     if (this.plume) { this.vu.fogD.value = this.scene.fog.density; const i = this.world.map.ice; this.wm.visible = Math.hypot((cam.position.x - i[0]) / i[2], (cam.position.z - i[1]) / i[3]) < 1.5; }
     this.wu.t.value = t; this.wu.c.value.copy(cam.position); this.wu.h.value = this.puff.m.uniforms.h.value = this.spark.m.uniforms.h.value = h * .5;
     for (const s of this.smokes) { s.t -= dt; s.e += dt; s.a = (s.a || 0) + dt * (s.e < 2.2 ? 34 : 11); while (s.a > 1 && s.t > 1.5) { s.a--; const R = Math.min(2.9, .5 + s.e * 1.3), a = rand(0, 6.28), r = Math.sqrt(Math.random()) * R, g = rand(.62, .78) * this.shade; this.puff.add(s.p.x + Math.cos(a) * r, s.p.y + rand(.1, 2.6) * Math.min(1, .3 + s.e * .4), s.p.z + Math.sin(a) * r, rand(-.16, .16), rand(.02, .22), rand(-.16, .16), rand(3, 4.6), 1.2, rand(2.6, 3.8), g, g, g * 1.02, .82, 0, .4); } }
-    this.smokes = this.smokes.filter(s => s.t > 0);
+    this.smokes = this.smokes.filter(s => s.t > 0); this.cam = cam; this.fin.update(dt, cam);
     this.puff.update(dt); this.spark.update(dt);
     for (const l of this.lights) l.intensity *= Math.exp(-dt * 20); for (const f of this.flashes) if (f.visible && (f.life -= dt) < 0) f.visible = false;
-    this.trs = this.trs.filter(q => { q.t += dt * 260; return q.t < q.L + 6; }); this.tr.visible = this.trs.length > 0; if (this.tr.visible) for (let i = 0; i < 64; i++) { const q = this.trs[i]; if (!q) { M.makeScale(0, 0, 0); } else { const a = Math.max(0, q.t - 6), b = Math.min(q.L, q.t); V.copy(q.a).addScaledVector(q.d, a); Q.setFromUnitVectors(Z, q.d); const w = .012 + cam.position.distanceTo(V) * .0007; M.compose(V, Q, S.set(w, w, Math.max(.01, b - a))); } this.tr.setMatrixAt(i, M); } if (this.tr.visible) this.tr.instanceMatrix.needsUpdate = true;
+    this.trs = this.trs.filter(q => { q.t += dt * 260; return q.t < q.L + 6; }); this.tr.visible = this.trs.length > 0; if (this.tr.visible) for (let i = 0; i < 64; i++) { const q = this.trs[i]; if (!q) { M.makeScale(0, 0, 0); } else { const a = Math.max(0, q.t - 6), b = Math.min(q.L, q.t); V.copy(q.a).addScaledVector(q.d, a); Q.setFromUnitVectors(Z, q.d); const w = .012 + cam.position.distanceTo(V) * .0007; M.compose(V, Q, S.set(w, w, Math.max(.01, b - a))); } this.tr.setMatrixAt(i, M); if (q) this.tr.setColorAt(i, q.c); } if (this.tr.visible) { this.tr.instanceMatrix.needsUpdate = true; if (this.tr.instanceColor) this.tr.instanceColor.needsUpdate = true; }
     this.shells = this.shells.filter(s => (s.t -= dt) > 0); this.sh.visible = this.shells.length > 0; if (this.sh.visible) for (let i = 0; i < 48; i++) { const s = this.shells[i]; if (!s) M.makeScale(0, 0, 0); else { s.v.y -= 11 * dt; s.p.addScaledVector(s.v, dt); s.r.x += s.w * dt; const g = this.ph.ground(s.p.x, s.p.z, s.p.y + .3) + .008; if (s.p.y < g) { s.p.y = g; s.v.y *= -.36; s.v.x *= .5; s.v.z *= .5; s.w *= .4; if (!s.n++) this.onShell?.(s.p); } M.compose(s.p, Q.setFromEuler(s.r), S.setScalar(1)); } this.sh.setMatrixAt(i, M); } if (this.sh.visible) this.sh.instanceMatrix.needsUpdate = true;
   }
 }

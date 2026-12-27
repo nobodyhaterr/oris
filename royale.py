@@ -5,7 +5,7 @@ import os
 import random
 
 from bots import CROUCH, LEVELS, SPRINT, Brain, wrap
-from game import AIR, MAX_PLAYERS, WEAPONS, Player, Room, Socket, now, num
+from game import AIR, MAX_PLAYERS, WEAPONS, Player, Room, Socket, bot_card, now, num
 from engins import BLAST, JET, Car, Gear
 from sites import Sites
 from voltar import BOSS, Voltar
@@ -425,6 +425,7 @@ class Royale(Sites, Gear, Room):
             b = Player(random.choice([n for n in BOT_NAMES if n not in used] or BOT_NAMES))
             self.fresh(b)
             b.look = random.choice(LOOKS)
+            bot_card(b)
             b.brain = Hunter(self, b, self.diff)
             self.add(b)
 

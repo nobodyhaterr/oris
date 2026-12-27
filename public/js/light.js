@@ -59,13 +59,13 @@ const GRAIN_FN = `#include <normal_fragment_maps>
 
 // Personnages et armes : lumière ambiante lue dans le volume de sondes. 4 vec4 : moyenne puis variation selon x, y, z (a : reflets, soleil).
 export const FLAT = new THREE.Data3DTexture(new Uint8Array([128, 100]), 1, 1, 1); FLAT.format = THREE.RGFormat; FLAT.unpackAlignment = 1; FLAT.needsUpdate = true;
-export function lit(mat, { uProbe, cheap, grain = null, scale = 4, wear = 1 }) {
+export function lit(mat, { uProbe, cheap, grain = null, scale = 4, wear = 1, occ = false }) {
   if (cheap) grain = null; const deep = grain === 'arme' || grain === 'bois'; if (deep) mat.userData.rel = { uRl: { value: FLAT }, uRlo: { value: new THREE.Vector3() }, uRls: { value: new THREE.Vector3() }, uWr: { value: wear } };
   mat.onBeforeCompile = sh => {
     sh.uniforms.uSH = uProbe;
     sh.fragmentShader = 'uniform vec4 uSH[4];\n' + sh.fragmentShader.replace('#include <lights_fragment_maps>', IBL).replace('#include <aomap_fragment>',
       `vec3 wN = inverseTransformDirection( normal, viewMatrix ); reflectedLight.indirectDiffuse = material.diffuseColor * max( vec3( 0.0 ), uSH[0].rgb + uSH[1].rgb * wN.x + uSH[2].rgb * wN.y + uSH[3].rgb * wN.z );
-       reflectedLight.indirectSpecular *= uSH[0].a;${deep ? ' reflectedLight.indirectDiffuse *= gOcc; reflectedLight.indirectSpecular *= gOcc * gOcc; reflectedLight.directDiffuse *= .45 + .55 * gOcc; reflectedLight.directSpecular *= gOcc;' : ''}`);
+       reflectedLight.indirectSpecular *= uSH[0].a;${deep || occ ? ' reflectedLight.indirectDiffuse *= gOcc; reflectedLight.indirectSpecular *= gOcc * gOcc; reflectedLight.directDiffuse *= .45 + .55 * gOcc; reflectedLight.directSpecular *= gOcc;' : ''}`);
     if (deep) Object.assign(sh.uniforms, mat.userData.rel);
     if (grain) {
       sh.uniforms.uNoise = { value: noiseMap() }; sh.vertexShader = 'attribute float wear; varying float vWear; varying vec3 vOP, vON;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position; vON = normal; vWear = wear;');

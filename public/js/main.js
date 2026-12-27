@@ -23,6 +23,7 @@ const canvas = document.getElementById('c');
 const app = window.app = {
   S: load(), cam: new THREE.PerspectiveCamera(80, 1, .05, 900), state: 'boot',
   skinOf(w) { const s = this.S.skins?.[w]; return SKINS[s] ? s : ''; },
+  card() { return { lv: 1, rk: 0, ti: '' }; },
   save() { try { localStorage.setItem('ldm', JSON.stringify(this.S)); } catch { /* navigation privée */ } },
   spot(id) { return { qasr: [3.9, 1.55, 5.2, .62], terminal: [-21.6, 1.55, 3.4, -1.25], boreale: [-14.6, 1.55, -8.2, -2.2], ile: [-7, 1.7, 40, .12] }[id]; },
 };
@@ -65,7 +66,7 @@ function render(scene, vm, dt = .016) {
 }
 
 // ---- réseau --------------------------------------------------------------
-const net = app.net = { send(o) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }, me() { this.send({ t: 'me', name: app.S.name, look: app.S.look, lo: app.S.lo }); } };
+const net = app.net = { send(o) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }, me() { this.send({ t: 'me', name: app.S.name, look: app.S.look, lo: app.S.lo, sk: app.S.skins, cd: app.card() }); } };
 function connect() {
   const ws = net.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`); ws.onopen = () => { net.me(); app.ui.online(true); }; ws.onmessage = e => message(JSON.parse(e.data));
   ws.onclose = () => { app.ui.online(false); if (app.state === 'game' || app.state === 'loading') toMenu(); setTimeout(connect, 1500); };
@@ -84,7 +85,7 @@ let entering = 0;
 async function enter(room, you) {
   const turn = ++entering;
   app.game.leave(); app.state = 'loading'; const mp = app.maps.find(m => m.id === room.map); poster(mp.id); app.ui.loading('Chargement', 0); app.ui.show('load'); waiting.length = 0; menuOff(); if (app.world?.map.id === room.map && room.mode !== 'br') { app.world.dispose(); app.world = null; }       // map neuve : pas d'anciens impacts
-  try { await setWorld(room.map, 'Préparation du terrain'); app.ui.loading('Équipement des joueurs', 1); for (const p of room.players) if (p.id !== you) { prepare(p.look, p.lo); await new Promise(r => setTimeout(r)); if (turn !== entering) return; } } catch (e) { console.error(e); if (turn !== entering) return; app.ui.toast("La map n'a pas pu se charger."); return toMenu(); }
+  try { await setWorld(room.map, 'Préparation du terrain'); app.ui.loading('Équipement des joueurs', 1); for (const p of room.players) if (p.id !== you) { prepare(p.look, p.lo, p.sk); await new Promise(r => setTimeout(r)); if (turn !== entering) return; } } catch (e) { console.error(e); if (turn !== entering) return; app.ui.toast("La map n'a pas pu se charger."); return toMenu(); }
   if (turn !== entering) return;                                       // parti ou passé à une autre map entre-temps
   app.game.enter(room, you, app.world); app.state = 'game'; app.audio.ambience(app.world.map.sky); app.input.on = true; app.input.clear(); app.ui.show('hud'); for (const m of waiting.splice(0)) app.game.on(m); app.input.lock(); app.ui.pause(!app.input.locked);
 }
@@ -94,11 +95,11 @@ document.addEventListener('pointerlockchange', () => { if (app.state === 'game')
 
 // ---- scène du menu ---------------------------------------------------------
 const menu = app.menu = { yaw: .5, tab: 'play', gunRot: 0 };
-app.refreshMenu = () => { const S = app.S; if (menu.sol) { menu.sol.setLook(S.look); menu.sol.setGun(S.lo.p, S.lo.po, S.lo.sup, S.lo.fin); } menu.gkey = null; };
+app.refreshMenu = () => { const S = app.S; if (menu.sol) { menu.sol.setLook(S.look); menu.sol.setGun(S.lo.p, S.lo.po, S.lo.sup, S.lo.fin, app.skinOf(S.lo.p)); } menu.gkey = null; };
 function menuOff() { app.world?.moving(app.q.dyn); menu.sol?.dispose(); menu.sol = null; if (menu.gun) { menu.gun.root.parent?.remove(menu.gun.root); menu.gun = null; menu.gkey = null; } if (menu.fill) { menu.fill.parent?.remove(menu.fill); menu.fill = null; } }
 function menuScene(dt, t) {
   const S = app.S, w = app.world, v = app.spot(w.map.id), wide = innerWidth > 820, arm = menu.tab === 'arms', cam = app.cam; if (cam.fov !== 42) { cam.fov = 42; cam.updateProjectionMatrix(); }
-  if (!menu.sol || menu.w !== w) { menuOff(); menu.w = w; menu.sol = new Soldier(S.look); menu.sol.setGun(S.lo.p, S.lo.po, S.lo.sup, S.lo.fin); w.scene.add(menu.sol.root); w.moving(true); menu.fill = new THREE.DirectionalLight('#fff1de', w.map.sky === 'night' ? 2.2 : .9); w.scene.add(menu.fill, menu.fill.target); }
+  if (!menu.sol || menu.w !== w) { menuOff(); menu.w = w; menu.sol = new Soldier(S.look); menu.sol.setGun(S.lo.p, S.lo.po, S.lo.sup, S.lo.fin, app.skinOf(S.lo.p)); w.scene.add(menu.sol.root); w.moving(true); menu.fill = new THREE.DirectionalLight('#fff1de', w.map.sky === 'night' ? 2.2 : .9); w.scene.add(menu.fill, menu.fill.target); }
   cam.position.set(v[0], v[1] - .1, v[2]); cam.rotation.set(-.035 + Math.sin(t * .3) * .004, v[3] + Math.sin(t * .21) * .01, 0, 'YXZ'); cam.updateMatrixWorld(); const f = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion).setY(0).normalize(), r = new THREE.Vector3(-f.z, 0, f.x);
   menu.zoom = (menu.zoom || 0) + ((menu.tab === 'look' ? 1 : 0) - (menu.zoom || 0)) * Math.min(1, dt * 5); const z = menu.zoom, d = 3.7, x = wide ? .72 : 0, p = cam.position.clone().addScaledVector(f, d).addScaledVector(r, x); p.y = w.physics.ground(p.x, p.z, v[1]);
   if (z > .002) { cam.position.addScaledVector(f, 1.35 * z).addScaledVector(r, wide ? .26 * z : 0); cam.position.y += (p.y + 1.32 - cam.position.y) * z; cam.rotation.x += (-.02 - cam.rotation.x) * z; cam.updateMatrixWorld(); } menu.fill.position.copy(cam.position).addScaledVector(r, -2).setY(4); menu.fill.target.position.copy(p).setY(1);

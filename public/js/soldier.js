@@ -4,6 +4,7 @@ import { camo } from './textures.js';
 import { LOOK, DEFAULT_LOOK, outfit, suit, binds } from './tenue.js';
 import { lit, probe as light } from './light.js';
 import { buildGun, gunMaterials, gunMono } from './guns.js';
+import { SKINS, skinMat, skinMaterials } from './skins.js';
 import { dancePose, AT } from './dances.js';
 
 const P = Math.PI, Q = P / 2, V3 = THREE.Vector3;
@@ -19,7 +20,7 @@ const B = Object.fromEntries(BONES.map((b, i) => [b[0], i]));
 
 // q : 0 = menu, 1 = de près, 2 = à mi-distance, 3 = au loin.
 // Prépare à l'avance les modèles d'un joueur, pour éviter un à-coup quand il apparaît.
-export function prepare(look, lo) { const L = { ...DEFAULT_LOOK, ...look }; outfit(L, 1); camo(L.camo); if (lo) for (const [w, o] of [[lo.p, lo.po], [lo.s, lo.so], ['knife', 'iron']]) for (const q of [1, 2]) gunMono(w, o, w === 'knife' ? 0 : lo.sup, lo.fin, q); }
+export function prepare(look, lo, sk) { const L = { ...DEFAULT_LOOK, ...look }; outfit(L, 1); camo(L.camo); if (lo) for (const [w, o] of [[lo.p, lo.po], [lo.s, lo.so], ['knife', 'iron']]) for (const q of [1, 2]) gunMono(w, o, w === 'knife' ? 0 : lo.sup, lo.fin, q, SKINS[sk?.[w]] ? sk[w] : ''); }
 
 const gunSkin = (probe, cheap) => lit(cheap ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .45, roughness: .55 }), { uProbe: probe, cheap, grain: 'metal', scale: 5 });
 
@@ -47,7 +48,7 @@ export class Soldier {
     this.root = new THREE.Group(); this.root.userData.moving = true; this.low = low; this.q = low ? 2 : 0; this.poseAt = new V3(); this.hw = new THREE.Quaternion(); this.probe = light();
     this.bones = BONES.map(([n]) => { const b = new THREE.Bone(); b.name = n; return b; });
     BONES.forEach(([, p, x, y, z], i) => { const b = this.bones[i]; if (p < 0) { b.position.set(x, y, z); return; } const q = BONES[p]; b.position.set(x - q[2], y - q[3], z - q[4]); this.bones[p].add(b); });
-    this.mat = suit(this.probe, cheap); this.gmat = low ? gunSkin(this.probe, cheap) : null;
+    this.plain = cheap; this.mat = suit(this.probe, cheap); this.gmat = low ? gunSkin(this.probe, cheap) : null;
     this.phase = 0; this.t = Math.random() * 9; this.lean = 0; this.hip = .93; this.spd = 0; this.dead = 0; this.side = 1; this.twist = 0; this.fall = 0; this.kick = 0; this.air = 0; this.sprint = 0; this.reload = 0; this.crouch = this.slideK = this.flyK = this.hangK = 0; this.mx = this.mz = 0; this.adsK = 0;
     this.gunRoot = new THREE.Group(); this.root.add(this.gunRoot); this.guns = new Map(); this.head = new V3(); this.pelvis = new V3(); this.neckP = new V3(); this.feet = [new V3(), new V3()]; this.knees = [new V3(), new V3()]; this.muzzle = new V3();
     this.setLook(look);
@@ -59,24 +60,24 @@ export class Soldier {
     this.mesh = new THREE.SkinnedMesh(g, this.mat); this.mesh.add(this.bones[0]); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.root.add(this.mesh);
     this.mesh.updateMatrixWorld(true); this.mesh.bind(new THREE.Skeleton(this.bones, binds(BONES.map(b => b.slice(2)))), new THREE.Matrix4()); this.mesh.boundingSphere = new THREE.Sphere(new V3(0, 1, 0), 1.4);
   }
-  setGun(id, optic = 'iron', sup = 0, fin = 0) {
-    const k = `${id}|${optic}|${sup}|${fin}`; if (this.gunKey === k) return; this.gunKey = k;
+  setGun(id, optic = 'iron', sup = 0, fin = 0, skin = '') {
+    if (!SKINS[skin]) skin = ''; const k = `${id}|${optic}|${sup}|${fin}|${skin}`; if (this.gunKey === k) return; this.gunKey = k;
     if (this.low) {
-      this.gunLod = [1, 2].map(q => gunMono(id, optic, sup, fin, q)); if (!this.gunMesh) { this.gunMesh = new THREE.Mesh(this.gunLod[0].g, this.gmat); this.gunMesh.castShadow = true; this.gunMesh.frustumCulled = false; this.gunRoot.add(this.gunMesh); }
+      this.gunLod = [1, 2].map(q => gunMono(id, optic, sup, fin, q, skin)); this.skin = skin; const M = skin ? (this.smats ||= new Map()).get(skin) || this.smats.set(skin, skinMat(skin, 0, this.probe, this.plain)).get(skin) : this.gmat; if (this.gunMesh) this.gunMesh.material = M; else { this.gunMesh = new THREE.Mesh(this.gunLod[0].g, M); this.gunMesh.castShadow = true; this.gunMesh.frustumCulled = false; this.gunRoot.add(this.gunMesh); }
       this.gun = this.gunLod[0]; this.gunMesh.geometry = this.gunLod[this.q > 2 ? 1 : 0].g; return;
     }
     if (this.gun) this.gunRoot.remove(this.gun.root);
-    if (!this.guns.has(k)) { if (!this.gmats || this.gfin !== fin) { this.gmats = gunMaterials(this.probe, fin, true); this.gfin = fin; } this.guns.set(k, buildGun(id, { optic, sup, mats: this.gmats })); }
+    if (!this.guns.has(k)) { if (!this.gmats || this.gfin !== fin) { this.gmats = gunMaterials(this.probe, fin, true); this.gfin = fin; } this.guns.set(k, buildGun(id, { optic, sup, mats: skin ? skinMaterials(skin, this.probe, this.gmats) : this.gmats, skin })); }
     this.gun = this.guns.get(k); this.gunRoot.add(this.gun.root);
   }
   // Finesse du modèle selon la distance.
   detail(q) { if (q === this.q) return; this.q = q; this.mesh.geometry = outfit(this.look, q); if (this.gunMesh) this.gunMesh.geometry = this.gunLod[q > 2 ? 1 : 0].g; }
-  cheap(v) { this.mat.dispose(); this.gmat?.dispose(); this.mat = suit(this.probe, v); this.mat.dress(this.look); this.mesh.material = this.mat; if (this.gmat) { this.gmat = gunSkin(this.probe, v); if (this.gunMesh) this.gunMesh.material = this.gmat; } }
+  cheap(v) { this.plain = v; this.smats?.clear(); this.mat.dispose(); this.gmat?.dispose(); this.mat = suit(this.probe, v); this.mat.dress(this.look); this.mesh.material = this.mat; if (this.gmat) { this.gmat = gunSkin(this.probe, v); if (this.gunMesh) { this.gunMesh.material = this.gmat; const k = this.gunKey?.split('|'); if (this.skin && k) { this.gunKey = ''; this.setGun(k[0], k[1], +k[2], +k[3], this.skin); } } } }
   // Avance l'animation sans la calculer (soldat hors de vue).
   idle(dt, sp) { this.t += dt; this.spd += (sp - this.spd) * Math.min(1, dt * 11); this.phase = (this.phase + dt * this.spd / (Math.min(1.5, .55 + this.spd * .16) * 1.35)) % 1; }
   shot() { this.kick = 1; }
   die(dx, dz) { this.dead = 1e-4; this.fall = Math.atan2(dx, dz); this.twist = (Math.random() - .5) * 1.2; this.side = Math.random() < .5 ? -1 : 1; }
-  revive() { this.dead = 0; }
+  revive() { this.dead = 0; this.mesh.visible = true; this.mat.fx?.uFx.value.set(0, 0); this.root.scale.setScalar(1); }
 
   // o : vitesse locale mx (droite) / mz (avant), pitch, crouch, sprint, air, slide, ads, reload, lean
   pose(dt, o) {

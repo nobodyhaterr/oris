@@ -99,6 +99,7 @@ async def play(sock, port):
                 p.name = clean(m.get("name", ""), 16) or "Recrue"
                 p.set_look(m.get("look"))
                 p.set_loadout(m.get("lo"))
+                p.set_card(m.get("sk"), m.get("cd"))
                 if p.room:
                     p.room.cast({"t": "pi", "p": p.info()})
             elif k == "create" and not p.room and len(ROOMS) < 12:

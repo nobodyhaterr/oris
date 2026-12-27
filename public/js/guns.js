@@ -5,7 +5,7 @@ import { lit, FLAT } from './light.js';
 import { bake } from './relief.js';
 import { layer } from './textures.js';
 import { weldGeometry } from './quality.js';
-import { addParts, outline, roleOf, motes } from './skins.js';
+import { addParts, outline, roleOf, motes, SKINS, BLADES } from './skins.js';
 
 const P = Math.PI, Q = P / 2;
 export const FINISHES = [['Noir mat', null], ['Désert', '#b49a6c'], ['Forêt', '#56633f'], ['Arctique', '#d5dadb'], ['Bronze', '#8a5a34'], ['Rouge', '#96352a']];
@@ -24,7 +24,7 @@ class Gun {
   add(mat, g) { const p = this.parts[this.part] ||= {}, q = g.index ? g.toNonIndexed() : g; q.userData.open = g.userData.open; (p[mat] ||= []).push(q); return this; }
   // Profil latéral extrudé : liste de [f, y].
   prof(mat, pts, w, x = 0, bevel = .0022, holes = []) {
-    if (this.sk && (mat === 'steel' || mat === 'bright')) mat = 'k1';                          // avec un skin, les grandes pièces de métal portent aussi le motif
+    if (this.swap?.[mat]) mat = this.swap[mat];                                                // avec un skin, la plus grande pièce de l'arme porte le motif
     const s = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1])));
     if (this.lod) { const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false }); g.translate(0, 0, -w / 2); g.rotateY(Q); g.translate(x, 0, 0); return this.add(mat, g); }
     for (const h of holes) s.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1]))));
@@ -36,7 +36,7 @@ class Gun {
   cyl(mat, f0, f1, y, r, x = 0, r2 = r, n = 18, open = false) { if (this.lod) { if (this.lod > 1 && Math.abs(f1 - f0) < .05) return this; n = this.lod > 1 ? 5 : 8; } const g = new THREE.CylinderGeometry(r, r2, Math.abs(f1 - f0), n, 1, open); g.userData.open = open; g.rotateX(Q); g.translate(x, y, -(f0 + f1) / 2); return this.add(mat, g); }
   pin(mat, f, y, r, w, x = 0) { if (this.lod) return this; const g = new THREE.CylinderGeometry(r, r, w, 10); g.rotateZ(Q); g.translate(x, y, -f); return this.add(mat, g); }
   // Rail à gros crans.
-  rail(f0, f1, y, w = .024) { this.box('main', (f0 + f1) / 2, y - .0035, 0, f1 - f0, .007, w * .74); const n = this.lod ? 0 : Math.max(2, Math.round((f1 - f0) / .0125)), d = (f1 - f0) / n; for (let i = 0; i < n; i++) this.prof('main', [[f0 + i * d + d * .14, y - .003], [f0 + i * d + d * .82, y - .003], [f0 + i * d + d * .76, y + .0048], [f0 + i * d + d * .2, y + .0048]], w, 0, .0011); return this; }
+  rail(f0, f1, y, w = .024) { const K = this.sk ? 'k5' : 'main'; this.box(K, (f0 + f1) / 2, y - .0035, 0, f1 - f0, .007, w * .74); const n = this.lod ? 0 : Math.max(2, Math.round((f1 - f0) / .0125)), d = (f1 - f0) / n; for (let i = 0; i < n; i++) this.prof(K, [[f0 + i * d + d * .14, y - .003], [f0 + i * d + d * .82, y - .003], [f0 + i * d + d * .76, y + .0048], [f0 + i * d + d * .2, y + .0048]], w, 0, .0011); return this; }
   ring(mat, f, y, R, r, x = 0, rot = 0, arc = P * 2) { if (this.lod > 1) return this; const g = this.lod ? new THREE.TorusGeometry(R, r, 4, 9, arc) : new THREE.TorusGeometry(R, r, 7, 22, arc); g.rotateZ(rot); g.translate(x, y, -f); return this.add(mat, g); }
   // Pontet d'une seule pièce, détente courbe.
   guard(f0, f1, y, h) { if (this.lod) return this.box('poly', (f0 + f1) / 2, y - h, 0, f1 - f0, .005, .012).box('poly', f1, y - h / 2, 0, .005, h, .012); const m = .006, r = .012; return this.prof('poly', soft([[f0 - .004, y + .004], [f1 + m, y + .004], [f1 + m, y - h + r], [f1 - r, y - h - m], [f0 - .004, y - h - m]], 2), .015, 0, .0022, [[[f0, y - .001], [f1, y - .001], [f1, y - h + r], [f1 - r, y - h + .0005], [f0, y - h + .0005]]]); }
@@ -73,7 +73,7 @@ const MODELS = {
     g.prof('main', [[.1, .024], [.184, .024], [.188, -.036], [.098, -.04]], .046, 0, .0055).prof('main', [[.108, .012], [.178, .012], [.18, -.026], [.108, -.03]], .049, 0, .0016).prof('main', [[-.028, .046], [.06, .046], [.072, .055], [.072, .074], [-.028, .074]], .0462, 0, .0018).rail(-.034, .19, .092);
     g.hand('main', .192, .415, .02, .09, .056, 4).rail(.198, .41, .095); for (const s of [-1, 1]) g.box('main', .3, .028, s * .028, .16, .01, .006);
     g.cyl('steel', -.03, .0, .056, .0195, 0, .0195, 20).skel('poly', -.036, .08, .225, 1, 1).grip('poly', -.006, .0).guard(.03, .1, .003, .034).trigger(.054, .004);
-    g.box('dark', .1, .058, .0218, .056, .017, .0022).box('steel', .1, .046, .0225, .062, .004, .004).pin('steel', .02, .024, .0062, .041).pin('steel', -.018, .026, .005, .041).pin('steel', .085, .02, .005, .041).box('steel', .02, .03, -.0205, .022, .007, .005, .5).box('steel', -.045, .079, 0, .016, .009, .046).cyl('steel', -.02, .004, .066, .008, .024, .006);
+    g.box('dark', .1, .058, .0218, .056, .017, .0022).box('steel', .1, .046, .0225, .062, .004, .004).pin('steel', .02, .024, .0062, .041).pin('steel', -.018, .026, .005, .041).pin('steel', .085, .02, .005, .041).box('steel', .02, .03, -.0205, .022, .007, .005, .5).box('steel', -.045, .078, 0, .014, .008, .034).cyl('steel', -.02, .004, .066, .008, .024, .006);
     g.part = 'irons'; g.rear(.0, .092, .1205).front(.385, .095, .1205); g.part = 'mag'; g.magz('pale', .112, -.006, .058, .165, .03, .028);
     g.part = 'bolt'; g.box('bright', .1, .058, .021, .05, .013, .0036);
     return { muzzle: [.612, .055], eject: [.1, .058, .024], iron: .1205, mount: [.085, .097], lh: [.3, .02], stock: .272, magAt: [.14, -.08] };
@@ -228,6 +228,7 @@ const MODELS = {
   knife(g) {
     // manche creusé pour les doigts, garde, lame épaisse à gouttière, dents de scie sur le dos
     g.prof('rubber', soft([[-.068, .014], [-.02, .016], [.052, .015], [.052, -.013], [.034, -.0175], [.022, -.0135], [.008, -.018], [-.005, -.0138], [-.02, -.0182], [-.034, -.014], [-.05, -.02], [-.068, -.016]], 2), .026, 0, .0095).prof('steel', soft([[-.082, .012], [-.066, .017], [-.066, -.018], [-.082, -.011]], 1), .024, 0, .005).pin('steel', -.075, 0, .0045, .0255); if (!g.lod) for (let i = 0; i < 9; i++) g.box('dark', -.055 + i * .0118, .0, 0, .0034, .027, .0272);
+    if (BLADES[g.sk]) { BLADES[g.sk](g); return { muzzle: [.29, 0], eject: [0, 0, 0], iron: 0, mount: [0, 0], lh: [0, 0], stock: .08, magAt: [0, 0], knife: 1 }; }
     g.prof('steel', soft([[.052, .030], [.064, .030], [.064, -.034], [.056, -.040], [.050, -.034]], 1), .026, 0, .004); g.prof('bright', [[.062, .0165], [.222, .0165], [.262, .0085], [.290, -.0040], [.268, -.0125], [.236, -.0175], [.092, -.0175], [.082, -.0135], [.062, -.0135]], .0064, 0, .0030).prof('steel', [[.082, .0075], [.214, .0075], [.228, .0015], [.214, -.0025], [.082, -.0025]], .0072, 0, .0008);
     if (!g.lod) for (let i = 0; i < 9; i++) g.prof('bright', [[.088 + i * .0118, .0150], [.0985 + i * .0118, .0150], [.0955 + i * .0118, .0208]], .0050, 0, .0010);
     return { muzzle: [.29, 0], eject: [0, 0, 0], iron: 0, mount: [0, 0], lh: [0, 0], stock: .08, magAt: [0, 0], knife: 1 };
@@ -263,21 +264,21 @@ const optics = {
   scope(g) { for (const f of [-.02, .08]) { g.box('steel', f, .008, 0, .018, .016, .026); g.ring('steel', f, .036, .0165, .0036); } g.cyl('main', -.1, .19, .036, .0148).cyl('main', -.17, -.1, .036, .0215, 0, .0155).cyl('main', .19, .24, .036, .0155, 0, .0275).cyl('main', .24, .29, .036, .0275).cyl('lens', .2885, .2895, .036, .025).cyl('lens', -.1712, -.1702, .036, .0195).cyl('steel', .022, .042, .058, .0095).pin('steel', .032, .036, .009, .056); const t = new THREE.CylinderGeometry(.0105, .0105, .02, 16); t.translate(0, .06, -.032); g.add('steel', t); return { y: .036, f: .28, r: .02 }; },
 };
 
-const geoCache = new Map();
+const geoCache = new Map(), SWAP = { m24: { poly: 'k1' }, m1911: { steel: 'k1' }, gl: { steel: 'k1' }, bow: { rubber: 'k5' } };
 function geometry(id, optic, sup, lod = 0, skin = '') {
-  const key = `${id}|${optic}|${sup}|${lod}|${skin}`; if (geoCache.has(key)) return geoCache.get(key);
-  const g = new Gun(lod); g.sk = !!skin; const info = { ...MODELS[id](g) };
+  skin &&= SKINS[skin].fam; const key = `${id}|${optic}|${sup}|${lod}|${skin}`; if (geoCache.has(key)) return geoCache.get(key);
+  const g = new Gun(lod); g.sk = skin; g.swap = skin && SWAP[id]; const info = { ...MODELS[id](g) };
   g.part = 'body';
   if (sup && !info.knife && !info.fat && !info.bow && !['m870', 'benelli'].includes(id)) { const [f, y] = info.muzzle, L = info.pistol ? .13 : .17; g.cyl('dark', f - .02, f - .02 + L, y, info.pistol ? .0145 : .019); for (let i = 0; i < 3; i++) g.cyl('poly', f + .015 + i * .045, f + .02 + i * .045, y, info.pistol ? .0152 : .0198); info.muzzle = [f - .02 + L, y]; }
   if (optic && optic !== 'iron' && optics[optic]) {
     const [f, y] = info.mount, o = new Gun(lod), r = optics[optic](o), k = info.pistol ? .74 : 1;
     if (info.pistol && (id === 'glock' || id === 'm1911')) g.part = 'bolt';
-    for (const [m, l] of Object.entries(o.parts.body)) for (const q of l) { q.scale(k, k, k); q.translate(0, y, -f); g.add(m, q); }
+    for (const [m, l] of Object.entries(o.parts.body)) for (const q of l) { q.scale(k, k, k); q.translate(0, y, -f); g.add(skin && m === 'main' ? 'k5' : m, q); }
     if (info.side) g.box('steel', f + .02, y - .012, -.02, .06, .03, .004).box('steel', f + .02, y, -.01, .05, .004, .024);
     info.sight = [f + r.f * k, y + r.y * k, r.r * k, r.square]; info.eye = y + r.y * k;
   } else info.eye = info.iron;
   const out = { info, parts: {}, moves: skin && !info.item ? addParts(skin, g, info, outline(g.parts)) : [] };
-  for (const [p, mats] of Object.entries(g.parts)) { out.parts[p] = {}; for (const [m, l] of Object.entries(mats)) out.parts[p][m] = mergeGeometries(l.map(q => { const c = q.clone(); for (const a of Object.keys(c.attributes)) if (!['position', 'normal', 'uv', 'wear'].includes(a)) c.deleteAttribute(a); if (!c.attributes.wear) c.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(c.attributes.position.count), 1)); return c; })); }
+  for (const [p, mats] of Object.entries(g.parts)) { out.parts[p] = {}; for (const [m, l] of Object.entries(mats)) out.parts[p][m] = mergeGeometries(l.map(q => { const c = q.clone(); for (const a of Object.keys(c.attributes)) if (!['position', 'normal', 'wear'].includes(a)) c.deleteAttribute(a); if (!c.attributes.wear) c.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(c.attributes.position.count), 1)); return c; })); }
   if (!lod && !info.item) { const solid = []; for (const [p, mats] of Object.entries(g.parts)) if (!(p === 'irons' && info.sight) && !out.moves.some(m => m.part === p)) for (const [m, l] of Object.entries(mats)) if (!['clear', 'lens', 'white', 'lueur'].includes(m)) solid.push(...l.filter(q => !q.userData.open)); let rel; Object.defineProperty(out, 'rel', { get: () => rel ||= relief(solid) }); }
   geoCache.set(key, out);
   return out;
