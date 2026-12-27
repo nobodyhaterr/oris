@@ -244,4 +244,4 @@ class Gear:
                 c.hist = [(t, c.x, c.y, c.z)]
 
     def breach(self, x, y, z, by):
-        """Une bombe a sauté ici : les constructions fragiles s'en mêlent (voir plus bas dans royale.py)."""
+        """Une bombe a sauté ici : les constructions fragiles s'en mêlent (voir sites.py)."""

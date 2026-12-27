@@ -19,6 +19,8 @@ class Relief:
         self.s, self.n, self.m, self.hx, self.hz = d["s"], d["nx"], d["nz"], hx, hz
         self.low = d["wade"]                                 # fond praticable : on nage au-dessus de l'eau profonde
         self.H = [max(self.low, v / 100) for v in d["h"]]
+        self.under, self.holes = d.get("under", []), d.get("holes", [])            # galeries sous le terrain, ouvertures dans le terrain
+        self.odd = {(gx, gz) for x0, z0, x1, z1 in self.under + self.holes for gx in range(math.floor(x0 / CELL), math.floor(x1 / CELL) + 1) for gz in range(math.floor(z0 / CELL), math.floor(z1 / CELL) + 1)}
         self.top = {}                                        # plus haut point de chaque case de CELL mètres
         k = int(CELL / self.s)
         for cz in range(math.floor(-hz / CELL), math.floor(hz / CELL) + 1):
@@ -37,10 +39,39 @@ class Relief:
         a = H[k + self.n + 1]
         return a + (H[k + self.n] - a) * (1 - u) + (H[k + 1] - a) * (1 - v)
 
+    def void(self, x, z, l):
+        return any(x0 <= x <= x1 and z0 <= z <= z1 for x0, z0, x1, z1 in l)
+
+    def floor(self, x, z, maxy):
+        """Hauteur du terrain vue depuis `maxy` : dans une galerie ou une ouverture, il ne porte plus."""
+        h = self.h(x, z)
+        if (math.floor(x / CELL), math.floor(z / CELL)) in self.odd and (maxy < h - .5 and self.void(x, z, self.under) or self.void(x, z, self.holes)):
+            return -30.0
+        return h
+
+    def shell(self, ox, oy, oz, dx, dy, dz, a, b):
+        """Comme `cross`, au-dessus d'une galerie : le terrain n'y est qu'une fine couche, percée aux entrées."""
+        n, pt, p = max(1, int((b - a) / .4) + 1), a, None
+        for i in range(n + 1):
+            t = a + (b - a) * i / n
+            x, z = ox + dx * t, oz + dz * t
+            q = oy + dy * t - self.h(x, z)
+            if self.void(x, z, self.holes):
+                p, pt = None, t
+                continue
+            if q < -.02 and not self.void(x, z, self.under):
+                return pt if p is not None and p > 0 else t
+            if p is not None and (p > 0) != (q > 0):
+                return pt + (t - pt) * abs(p) / (abs(p) + abs(q) or 1)
+            p, pt = q, t
+        return None
+
     def cross(self, ox, oy, oz, dx, dy, dz, a, b, cell):
         """Première distance entre a et b où le rayon passe sous le terrain, sinon None."""
         if min(oy + dy * a, oy + dy * b) > self.top.get(cell, self.low):
             return None
+        if cell in self.odd:
+            return self.shell(ox, oy, oz, dx, dy, dz, a, b)
         n = max(1, int((b - a) / 1.5) + 1)
         p, pt = oy + dy * a - self.h(ox + dx * a, oz + dz * a), a
         if p < -.02:
@@ -73,6 +104,8 @@ class World:
             for gx in range(math.floor((x - ex - .5) / CELL), math.floor((x + ex + .5) / CELL) + 1):
                 for gz in range(math.floor((z - ez - .5) / CELL), math.floor((z + ez + .5) / CELL) + 1):
                     self.grid.setdefault((gx, gz), []).append(i)
+        self.map_i = [i for i, b in enumerate(data["boxes"]) if b[9] & 1]      # numéro d'origine de chaque boîte
+        self.dyn = None                                     # boîtes mobiles (train), propres à une partie
         self.cn = 1                                         # côté des cases de `cells`
         if data.get("br"):
             if nav:
@@ -80,11 +113,61 @@ class World:
         else:
             self._nav()
 
+    # ---- constructions qui s'effondrent ----------------------------------
+    def fork(self):
+        """Copie propre à une partie : seules les collisions peuvent y changer."""
+        import copy
+        w = copy.copy(self)
+        w.grid, w.boxes, w.cells, w.dyn = dict(self.grid), list(self.boxes), dict(self.cells) if hasattr(self, "cells") else {}, []
+        return w
+
+    def fell(self, gone, heap=()):
+        """Retire des boîtes (numéros de la map) et pose les gravats."""
+        s = {i for i, k in enumerate(self.map_i) if k in gone}
+        cells = set()
+        for i in s:
+            x, z, _, _, hw, hd, _, _ = self.boxes[i]
+            r = math.hypot(hw, hd) + .5
+            cells |= {(gx, gz) for gx in range(math.floor((x - r) / CELL), math.floor((x + r) / CELL) + 1) for gz in range(math.floor((z - r) / CELL), math.floor((z + r) / CELL) + 1)}
+        for c in cells:
+            if c in self.grid:
+                self.grid[c] = [i for i in self.grid[c] if i not in s]
+        for x, z, y0, y1, hw, hd in heap:
+            i = len(self.boxes)
+            self.boxes.append((x, z, y0, y1, hw, hd, 1.0, 0.0))
+            for gx in range(math.floor((x - hw - .5) / CELL), math.floor((x + hw + .5) / CELL) + 1):
+                for gz in range(math.floor((z - hd - .5) / CELL), math.floor((z + hd + .5) / CELL) + 1):
+                    self.grid[(gx, gz)] = [*self.grid.get((gx, gz), ()), i]
+
     # ---- rayons ----------------------------------------------------------
+    def moving(self, ox, oy, oz, dx, dy, dz, best):
+        """Obstacles mobiles : le train."""
+        m = self.dyn[len(self.dyn) // 2]
+        k = max(0, min(best, (m[0] - ox) * dx + (m[1] - oz) * dz))
+        if math.hypot(ox + dx * k - m[0], oz + dz * k - m[1]) > 18:
+            return best
+        for bx, bz, y0, y1, hw, hd, c, s in self.dyn:
+            px, pz = ox - bx, oz - bz
+            t0, t1 = 0.0, best
+            for o, d, a, b in ((px * c - pz * s, dx * c - dz * s, -hw, hw), (px * s + pz * c, dx * s + dz * c, -hd, hd), (oy, dy, y0, y1)):
+                if abs(d) < 1e-9:
+                    if o < a or o > b:
+                        t1 = -1
+                    continue
+                p, q = (a - o) / d, (b - o) / d
+                t0, t1 = max(t0, min(p, q)), min(t1, max(p, q))
+            if t0 <= t1:
+                best = t0
+        return best
+
     def ray(self, ox, oy, oz, dx, dy, dz, maxd, any_hit=False):
         """Distance au premier obstacle (ou maxd)."""
         best = maxd
         rel = self.relief
+        if self.dyn:
+            best = self.moving(ox, oy, oz, dx, dy, dz, best)
+            if any_hit and best < maxd:
+                return best
         if dy < -1e-9 and not rel:
             t = -oy / dy
             if 0 < t < best:
@@ -180,10 +263,10 @@ class World:
         return self.grid.get((math.floor(x / CELL), math.floor(z / CELL)), ())
 
     def ground(self, x, z, maxy, pad=0.0):
-        g = self.relief.h(x, z) if self.relief else 0.0
+        g = self.relief.floor(x, z, maxy) if self.relief else 0.0
         for i in self.near(x, z):
             bx, bz, y0, y1, hw, hd, c, s = self.boxes[i]
-            if y1 <= maxy and y1 > g:
+            if g < y1 <= maxy:
                 px, pz = x - bx, z - bz
                 if abs(px * c - pz * s) <= hw + pad and abs(px * s + pz * c) <= hd + pad:
                     g = y1

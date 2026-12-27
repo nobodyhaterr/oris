@@ -92,23 +92,23 @@ export class Effects {
 
   smoke(p, left = 14) { this.smokes.push({ p: p.clone(), t: left, e: 0 }); }
 
-  // Hauteur de toit par mètre carré : la pluie s'arrête aux toits.
-  roof() {
-    const hx = this.world.map.hx + 14 | 0, hz = this.world.map.hz + 14 | 0, w = hx * 4, h = hz * 4, d = new Float32Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) d[j * w + i] = this.ph.ground((i + .5) / 2 - hx, (j + .5) / 2 - hz, 60);
-    const t = new THREE.DataTexture(d, w, h, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return { t, hx, hz };
+  // Hauteur de toit par mètre carré : la pluie s'arrête aux toits. Sur l'île, seule la zone enneigée est relevée.
+  roof(ice) {
+    const m = this.world.map, [cx, cz, hx, hz] = ice ? [ice[0], ice[1], ice[2] * 1.16 + 2 | 0, ice[3] * 1.16 + 2 | 0] : [0, 0, m.hx + 14 | 0, m.hz + 14 | 0], k = ice ? 1 : 2, w = hx * 2 * k, h = hz * 2 * k, d = new Float32Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) d[j * w + i] = this.ph.ground(cx + (i + .5) / k - hx, cz + (j + .5) / k - hz, 60);
+    const t = new THREE.DataTexture(d, w, h, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return { t, R: new THREE.Vector4(cx, cz, hx, hz) };
   }
 
   weather(opt) {
     const ice = this.world.map.ice, k = ice ? 'arctic' : this.sky, rain = k === 'night', n = (rain ? 2600 : k === 'arctic' ? 1900 : 240) * (opt.low ? .4 : 1) | 0, B = rain ? 26 : 30, H = 15, g = new THREE.BufferGeometry(), a = [], e = [];
     for (let i = 0; i < n; i++) { const x = rand(0, B), y = rand(0, H), z = rand(0, B), s = Math.random(); a.push(x, y, z); e.push(s, 0); if (rain) { a.push(x, y, z); e.push(s, 1); } }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); g.setAttribute('e', new THREE.Float32BufferAttribute(e, 2)); const r = this.roof();
-    const u = this.wu = { t: { value: 0 }, c: { value: new THREE.Vector3() }, roof: { value: r.t }, R: { value: new THREE.Vector2(r.hx, r.hz) }, h: { value: 800 }, ice: { value: new THREE.Vector4(...(ice || [0, 0, 1, 1])) } };
+    g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); g.setAttribute('e', new THREE.Float32BufferAttribute(e, 2)); const r = this.roof(ice);
+    const u = this.wu = { t: { value: 0 }, c: { value: new THREE.Vector3() }, roof: { value: r.t }, R: { value: r.R }, h: { value: 800 }, ice: { value: new THREE.Vector4(...(ice || [0, 0, 1, 1])) } };
     const m = new THREE.ShaderMaterial({
       uniforms: u, transparent: true, depthWrite: false,
-      vertexShader: `attribute vec2 e; uniform float t, h; uniform vec3 c; uniform sampler2D roof; uniform vec2 R; uniform vec4 ice; varying float vA; void main(){ vec3 p = position; float B = ${B}., H = ${H}.;
+      vertexShader: `attribute vec2 e; uniform float t, h; uniform vec3 c; uniform sampler2D roof; uniform vec4 R; uniform vec4 ice; varying float vA; void main(){ vec3 p = position; float B = ${B}., H = ${H}.;
         ${rain ? 'float sp = 13. + e.x * 4.; p.y = mod(p.y - t * sp, H); p.x += t * 1.4;' : k === 'arctic' ? 'float sp = 1. + e.x * .9; p.y = mod(p.y - t * sp, H); p.x += t * 2.6 + sin(t * .9 + e.x * 40.) * .5; p.z += t * .7 + cos(t * .7 + e.x * 60.) * .5;' : 'p.y = mod(p.y + sin(t * .3 + e.x * 30.) * .4, H) * .45; p.x += t * (.3 + e.x * .4);'}
         p.xz = c.xz + mod(p.xz - c.xz, B) - B * .5; p.y += max(0., c.y - 6.) - .2; ${rain ? 'if (e.y > .5) { p.y += .42; p.x -= .045; }' : ''}
-        float rf = texture2D(roof, (p.xz + R) / (R * 2.)).r; vA = p.y < rf ? 0. : 1.; vec4 q = viewMatrix * vec4(p, 1.); ${ice ? 'vA *= smoothstep(1.12, .9, length((p.xz - ice.xy) / ice.zw));' : ''} vA *= smoothstep(B * .5, B * .3, length(q.xyz)) * smoothstep(.3, 1.4, -q.z); gl_Position = projectionMatrix * q; if (vA <= 0.) gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = ${k === 'arctic' ? '(.022 + e.x * .03)' : '.014'} * h * projectionMatrix[1][1] / max(.2, -q.z); }`,
+        float rf = texture2D(roof, (p.xz - R.xy + R.zw) / (R.zw * 2.)).r; vA = p.y < rf ? 0. : 1.; vec4 q = viewMatrix * vec4(p, 1.); ${ice ? 'vA *= smoothstep(1.12, .9, length((p.xz - ice.xy) / ice.zw));' : ''} vA *= smoothstep(B * .5, B * .3, length(q.xyz)) * smoothstep(.3, 1.4, -q.z); gl_Position = projectionMatrix * q; if (vA <= 0.) gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = ${k === 'arctic' ? '(.022 + e.x * .03)' : '.014'} * h * projectionMatrix[1][1] / max(.2, -q.z); }`,
       fragmentShader: `varying float vA; void main(){ ${rain ? 'gl_FragColor = vec4(.62, .74, .88, vA * .24);' : `float d = length(gl_PointCoord - .5); gl_FragColor = vec4(${k === 'arctic' ? '1., 1., 1.' : '1., .9, .7'}, vA * smoothstep(.5, .15, d) * ${k === 'arctic' ? '.85' : '.4'});`} }`,
     });
     this.wm = rain ? new THREE.LineSegments(g, m) : new THREE.Points(g, m); this.wm.frustumCulled = false; this.wm.renderOrder = 7; this.scene.add(this.wm); if (this.world.map.lava) this.volcano(this.world.map.lava, opt);

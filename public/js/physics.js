@@ -5,7 +5,7 @@ const key = (x, z) => (x + 512) * 1024 + (z + 512);
 // Terrain : grille de hauteurs (cm), chaque case coupée en deux triangles.
 class Relief {
   constructor(d, hx, hz) {
-    this.s = d.s; this.n = d.nx; this.m = d.nz; this.hx = hx; this.hz = hz; this.low = d.wade; this.raw = Float32Array.from(d.h, v => v / 100); this.H = this.raw.map(v => Math.max(d.wade, v)); this.top = new Map(); const k = CELL / d.s;
+    this.s = d.s; this.n = d.nx; this.m = d.nz; this.hx = hx; this.hz = hz; this.low = d.wade; this.under = d.under || []; this.holes = d.holes || []; this.odd = new Set(); for (const [x0, z0, x1, z1] of [...this.under, ...this.holes]) for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++) for (let gz = Math.floor(z0 / CELL); gz <= Math.floor(z1 / CELL); gz++) this.odd.add(key(gx, gz)); this.raw = Float32Array.from(d.h, v => v / 100); this.H = this.raw.map(v => Math.max(d.wade, v)); this.top = new Map(); const k = CELL / d.s;
     for (let cz = Math.floor(-hz / CELL); cz <= Math.floor(hz / CELL); cz++) for (let cx = Math.floor(-hx / CELL); cx <= Math.floor(hx / CELL); cx++) {
       const i0 = Math.trunc((cx * CELL + hx) / d.s), j0 = Math.trunc((cz * CELL + hz) / d.s); let t = d.wade; for (let j = Math.max(0, j0); j < Math.min(this.m, j0 + k + 2); j++) for (let i = Math.max(0, i0); i < Math.min(this.n, i0 + k + 2); i++) t = Math.max(t, this.H[j * this.n + i]); this.top.set(key(cx, cz), t);
     }
@@ -15,9 +15,19 @@ class Relief {
     if (u + v <= 1) { const a = H[k]; return a + (H[k + 1] - a) * u + (H[k + this.n] - a) * v; }
     const a = H[k + this.n + 1]; return a + (H[k + this.n] - a) * (1 - u) + (H[k + 1] - a) * (1 - v);
   }
+  void(x, z, l) { for (const r of l) if (x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3]) return true; return false; }
+  // Hauteur du terrain vue depuis `maxy` : dans une galerie ou une ouverture, il ne porte plus.
+  floor(x, z, maxy) { const h = this.h(x, z); return this.odd.has(key(Math.floor(x / CELL), Math.floor(z / CELL))) && (maxy < h - .5 && this.void(x, z, this.under) || this.void(x, z, this.holes)) ? -30 : h; }
+  below(x, y, z) { return this.odd.has(key(Math.floor(x / CELL), Math.floor(z / CELL))) && this.void(x, z, this.under) && y < this.h(x, z) - .3; }
+  // Au-dessus d'une galerie, le terrain n'est qu'une fine couche percée aux entrées.
+  shell(ox, oy, oz, dx, dy, dz, a, b) {
+    const n = Math.max(1, ((b - a) / .4 | 0) + 1); let pt = a, p = null;
+    for (let i = 0; i <= n; i++) { const t = a + (b - a) * i / n, x = ox + dx * t, z = oz + dz * t, q = oy + dy * t - this.h(x, z); if (this.void(x, z, this.holes)) { p = null; pt = t; continue; } if (q < -.02 && !this.void(x, z, this.under)) return p !== null && p > 0 ? pt : t; if (p !== null && p > 0 !== q > 0) return pt + (t - pt) * Math.abs(p) / (Math.abs(p) + Math.abs(q) || 1); p = q; pt = t; }
+    return -1;
+  }
   // Première distance entre a et b où le rayon passe sous le terrain, sinon -1.
   cross(ox, oy, oz, dx, dy, dz, a, b, c) {
-    if (Math.min(oy + dy * a, oy + dy * b) > (this.top.get(c) ?? this.low)) return -1;
+    if (Math.min(oy + dy * a, oy + dy * b) > (this.top.get(c) ?? this.low)) return -1; if (this.odd.has(c)) return this.shell(ox, oy, oz, dx, dy, dz, a, b);
     const n = Math.max(1, ((b - a) / 1.5 | 0) + 1); let p = oy + dy * a - this.h(ox + dx * a, oz + dz * a), pt = a; if (p < -.02) return a;
     for (let i = 1; i <= n; i++) { const t = a + (b - a) * i / n, q = oy + dy * t - this.h(ox + dx * t, oz + dz * t); if (q < 0) return pt + (t - pt) * Math.max(0, p) / (Math.max(0, p) - q); p = q; pt = t; }
     return -1;
@@ -29,10 +39,10 @@ export class Physics {
     this.relief = map.relief ? new Relief(map.relief, map.hx, map.hz) : null;
     this.hx = map.hx; this.hz = map.hz;
     this.boxes = []; this.grid = new Map(); this.stamp = 0;
-    for (const [x, y, z, w, h, d, r, m, , fl] of map.boxes) {
-      if (!(fl & 1)) continue;
+    for (const [i, box] of map.boxes.entries()) {
+      if (!box || !(box[9] & 1)) continue; const [x, y, z, w, h, d, r, m] = box;
       const c = Math.cos(r), s = Math.sin(r);
-      const b = { x, z, y0: y, y1: y + h, hw: w / 2, hd: d / 2, c, s, m, q: 0 };
+      const b = { x, z, y0: y, y1: y + h, hw: w / 2, hd: d / 2, c, s, m, q: 0, i };
       this.boxes.push(b);
       const ex = Math.abs(c) * w / 2 + Math.abs(s) * d / 2 + .5, ez = Math.abs(s) * w / 2 + Math.abs(c) * d / 2 + .5;
       for (let gx = Math.floor((x - ex) / CELL); gx <= Math.floor((x + ex) / CELL); gx++)
@@ -41,8 +51,16 @@ export class Physics {
           (this.grid.get(k) || this.grid.set(k, []).get(k)).push(b);
         }
     }
-    this.hit = { t: 0, nx: 0, ny: 0, nz: 0, m: '', any: false };
+    this.whole = null; this.hit = { t: 0, nx: 0, ny: 0, nz: 0, m: '', any: false };
   }
+
+  // Constructions effondrées : retire des boîtes (numéros de la map), pose les gravats ; `mend` remet tout en place.
+  fell(from, to, heap = []) {
+    this.whole ||= new Map(); const keep = k => { if (!this.whole.has(k)) this.whole.set(k, this.grid.get(k)); }, cells = new Set();
+    for (const [k, l] of this.grid) if (l.some(b => b.i >= from && b.i < to)) cells.add(k); for (const k of cells) { keep(k); this.grid.set(k, this.grid.get(k).filter(b => !(b.i >= from && b.i < to))); }
+    for (const [x, z, y0, y1, hw, hd] of heap) { const b = { x, z, y0, y1, hw, hd, c: 1, s: 0, m: 'concrete', q: 0, i: -1 }; for (let gx = Math.floor((x - hw - .5) / CELL); gx <= Math.floor((x + hw + .5) / CELL); gx++) for (let gz = Math.floor((z - hd - .5) / CELL); gz <= Math.floor((z + hd + .5) / CELL); gz++) { const k = key(gx, gz); keep(k); this.grid.set(k, [...this.grid.get(k) || [], b]); } }
+  }
+  mend() { if (!this.whole) return; for (const [k, l] of this.whole) if (l) this.grid.set(k, l); else this.grid.delete(k); this.whole = null; }
 
   // Premier obstacle. `skipInside` ignore les boîtes qui contiennent l'origine (éclairage).
   ray(ox, oy, oz, dx, dy, dz, max, skipInside = false) {
@@ -59,7 +77,7 @@ export class Physics {
     const q = ++this.stamp;
     let enter = 0;
     while (enter < H.t) {
-      const cell = this.grid.get(key(gx, gz));
+      let cell = this.grid.get(key(gx, gz)); if (enter === 0 && this.dyn) { const D = this.dyn, a = D.x - ox, b = D.z - oz, k = Math.max(0, Math.min(max, a * dx + b * dz)); if ((a - dx * k) ** 2 + (b - dz * k) ** 2 < D.r * D.r) cell = cell ? cell.concat(D.l) : D.l; }
       if (cell) for (let i = 0; i < cell.length; i++) {
         const b = cell[i];
         if (b.q === q) continue;
@@ -104,10 +122,11 @@ export class Physics {
     return this.ray(ax, ay, az, dx / d, dy / d, dz / d, d - margin).t >= d - margin - 1e-6;
   }
 
-  near(x, z) { return this.grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []; }
+  // `dyn` : boîtes mobiles (le train).
+  near(x, z) { const l = this.grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [], D = this.dyn; return D && Math.abs(x - D.x) < D.r && Math.abs(z - D.z) < D.r ? l.concat(D.l) : l; }
 
   ground(x, z, maxy, pad = 0) {
-    let g = this.relief ? this.relief.h(x, z) : 0;
+    let g = this.relief ? this.relief.floor(x, z, maxy) : 0;
     for (const b of this.near(x, z)) {
       if (b.y1 > maxy || b.y1 <= g) continue;
       const px = x - b.x, pz = z - b.z;

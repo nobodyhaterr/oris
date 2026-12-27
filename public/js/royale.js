@@ -6,6 +6,7 @@ import { Soldier } from './soldier.js';
 import { Hud } from './brhud.js';
 import { Voltar, BOSS } from './voltar.js';
 import { Gear } from './engins.js';
+import { Sites } from './sites.js';
 
 const V3 = THREE.Vector3, P2 = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), T = () => performance.now() / 1000;
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), A = new V3(), B = new V3(), S = new V3(), Z = new V3(0, 0, -1);
@@ -75,10 +76,10 @@ export class Royale {
     { const k = new Kit(); k.cyl('#a87a48', 0, 0, .36, .006, .72, 'z', .006, 6).cyl('#c9ced2', 0, 0, -.035, .003, .07, 'z', .013, 6); for (let i = 0; i < 3; i++) { const a = i / 3 * P2; k.box('#c43324', Math.sin(a) * .022, Math.cos(a) * .022, .64, .003, .04, .11, 0, 0, -a); } this.arrow = this.inst(k.build(), this.imat, 40); const q = new Kit(); q.ball('#c07a2e', 0, 0, 0, .05, [1, 1, 1.5], .3, 10); this.shell = this.inst(q.build(), this.imat, 12); }
     for (const [i, l] of this.map.loot.entries()) if (l[3]) this.boxes.push({ c: i, x: l[0], y: l[1], z: l[2], k: l[3], r: l[4], open: 0, vis: false });
     this.warm = Object.keys(this.a.W).filter(k => !ITEMS[k]).flatMap(k => [1, 2].map(q => () => gunMono(k, optic(this.a.W, k), 0, 0, q)));
-    this.gear = new Gear(this); this.begin(room.b, room); this.hud = new Hud(this);
+    this.gear = new Gear(this); this.sites = new Sites(this); this.begin(room.b, room); this.hud = new Hud(this);
   }
   keep(...l) { this.off.push(...l); return l[0]; }
-  dispose() { this.root.removeFromParent(); for (const o of this.off) o.dispose(); for (const p of Object.values(this.pools)) p.geometry.dispose(); this.actor?.dispose(); this.volt?.dispose(); this.gear.dispose(); this.hud.dispose(); this.a.audio.beds?.(); }
+  dispose() { this.root.removeFromParent(); for (const o of this.off) o.dispose(); for (const p of Object.values(this.pools)) p.geometry.dispose(); this.actor?.dispose(); this.volt?.dispose(); this.gear.dispose(); this.w.physics.dyn = null; this.hud.dispose(); this.a.audio.beds?.(); }
 
   // Objet répété : position, lumière (iL) et animation (iP) par exemplaire.
   inst(g, mat, n, parent = this.root) {
@@ -90,7 +91,7 @@ export class Royale {
 
   // ---- manche --------------------------------------------------------------
   begin(b, room) {
-    const now = T(); this.ph = b.ph; this.items.clear(); this.opened = new Set(b.open); for (const c of this.boxes) c.open = this.opened.has(c.c) ? 1 : 0; for (const i of b.loot) this.add(i); this.startAt = now + b.left; if (room) this.al = b.al[0] ? b.al : [room.count, room.count]; this.setBus(b.bus); this.setZone(b.zn); this.setBoss(b.v); this.gear.load(b); this.refAt = 0;
+    const now = T(); this.ph = b.ph; this.items.clear(); this.opened = new Set(b.open); for (const c of this.boxes) c.open = this.opened.has(c.c) ? 1 : 0; for (const i of b.loot) this.add(i); this.startAt = now + b.left; if (room) this.al = b.al[0] ? b.al : [room.count, room.count]; this.setBus(b.bus); this.setZone(b.zn); this.setBoss(b.v); this.gear.load(b); this.sites.load(b); this.refAt = 0;
   }
   setBoss(v) { this.volt?.dispose(); this.volt = v ? new Voltar(this, v) : null; }
   // Tir contre ce qui n'est pas un joueur.
@@ -146,7 +147,7 @@ export class Royale {
   aim() {
     const b = this.g.body, e = b.cam, d = b.dir; let best = null, bs = 1; const now = T();
     const test = (o, x, y, z, k) => { A.set(x - e.x, y - e.y, z - e.z); const L = A.length(), h = Math.hypot(x - b.p.x, z - b.p.z); if (h > 2.5 || Math.abs(y - b.p.y - .6) > 1.9) return; const a = Math.acos(clamp(A.dot(d) / (L || 1), -1, 1)), s = a / k + h * .12; if (a < k && s < bs) { bs = s; best = o; } };
-    for (const c of this.boxes) if (!this.opened.has(c.c) && Math.abs(c.x - b.p.x) < 3 && Math.abs(c.z - b.p.z) < 3) test(c, c.x, c.y + .3, c.z, .75);
+    for (const c of this.boxes) if (!c.lost && !this.opened.has(c.c) && Math.abs(c.x - b.p.x) < 3 && Math.abs(c.z - b.p.z) < 3) test(c, c.x, c.y + .3, c.z, .75);
     for (const o of this.items.values()) if (Math.abs(o.x - b.p.x) < 3 && Math.abs(o.z - b.p.z) < 3 && !(o.gone && now - o.gone < .6)) test(o, o.x, o.y + .3, o.z, .62); if (this.gear.mine) best = null; else if (!best) { const c = this.gear.nearest(b.p); if (c) best = this.carAt = { car: c }; } this.aimed = best;
   }
 
@@ -164,12 +165,11 @@ export class Royale {
     const b = this.path, k = b ? (now - b.at) / b.dur : 2; this.bus.visible = !!b && k < 1.12; if (this.bus.visible) { this.bus.position.set(b.ax + (b.bx - b.ax) * k, b.h + Math.sin(now * .9) * .5, b.az + (b.bz - b.az) * k); this.bus.rotation.set(Math.sin(now * .7) * .02 - .05, b.yaw, Math.sin(now * .53) * .035, 'YXZ'); } const bd = this.bus.visible ? this.bus.position.distanceTo(c) : 999; this.a.audio.bed('bus', bd < 160 ? .22 * Math.exp(-bd / 38) : 0, 170 + Math.sin(now * 3) * 8, 'lowpass', 2.5);
     // parachutes
     { let n = 0; const put = (p, yaw, s) => { this.chutes.setMatrixAt(n, M.compose(A.set(p.x, p.y, p.z), Q.setFromEuler(E.set(Math.sin(now * 1.1 + p.x) * .04, yaw, Math.sin(now * .8 + p.z) * .06, 'YXZ')), S.set(s, .35 + .65 * s, s))); this.sky(this.chutes, n); this.chutes.iP.setXYZW(n++, 0, 0, 1, 0); }; for (const e of this.g.ents.values()) { e.chute = e.alive && e.air === 3 ? Math.min(1, (e.chute || 0) + dt * 2.4) : 0; if (e.chute > 0 && n < 47 && now - e.at < .9) put(e.pos, e.yaw, e.chute); } if (this.air === 3 && this.actor) { this.chuteK = Math.min(1, this.chuteK + dt * 2.4); put(this.g.body.p, this.g.body.yaw, this.chuteK); } this.flush(this.chutes, n); }
-    this.gear.update(dt, now, now + (this.g.off || 0) - .17, cam);
+    this.gear.update(dt, now, now + (this.g.off || 0) - .17, cam); this.sites.update(dt, now, cam);
     this.volt?.update(dt, now, now + (this.g.off || 0) - .17, cam);
     // orage
     const z = this.circle(now); this.wall.visible = !!z && this.ph !== 'wait'; if (z) { const r = Math.max(.05, z[2]), u = this.wall.material.uniforms; this.wall.position.set(z[0], 62, z[1]); this.wall.scale.set(r, 1, r); u.uC.value.set(z[0], z[1]); u.uR.value = r; u.uTurn.value = Math.max(3, Math.round(r * .07)); }
-    const out = z && this.ph !== 'wait' && this.air !== 1 && Math.hypot(c.x - z[0], c.z - z[1]) > z[2] ? 1 : 0; this.storm += (out - this.storm) * Math.min(1, dt * 3); this.isOut = !!out; const F = W.scene.fog, f0 = this.fog0 ||= { d: F.density, c: F.color.clone() }; F.density = f0.d * (1 + this.storm * 2.6); F.color.copy(f0.c).lerp(STORM, this.storm * .8); for (const m of [this.mat, this.imat, this.chutes.material]) m.uniforms.fogDensity.value = F.density; this.a.audio.bed('storm', this.storm * .13, 420 + Math.sin(now * 1.3) * 160, 'bandpass', .8);
-    for (const m of this.lifts) m.visible = true;
+    const out = z && this.ph !== 'wait' && this.air !== 1 && Math.hypot(c.x - z[0], c.z - z[1]) > z[2] ? 1 : 0; this.storm += (out - this.storm) * Math.min(1, dt * 3); this.isOut = !!out; const F = W.scene.fog, f0 = this.fog0 ||= { d: F.density, c: F.color.clone() }; F.density = f0.d * (1 + this.storm * 2.6) + this.sites.fog * .03; F.color.copy(f0.c); if (this.sites.mistC) F.color.lerp(this.sites.mistC, this.sites.fog); F.color.lerp(STORM, this.storm * .8); for (const m of [this.mat, this.imat, this.chutes.material]) m.uniforms.fogDensity.value = F.density; this.a.audio.bed('storm', this.storm * .13, 420 + Math.sin(now * 1.3) * 160, 'bandpass', .8);
   }
   refill(c, R) {
     const by = {}, r2 = R * R, L = this.close = []; let g = 0; const now = T();
@@ -179,7 +179,7 @@ export class Royale {
       let p = this.pools[w]; if (!p) { const G = gunMono(w, optic(this.a.W, w), 0, 0, 2).g.clone(); G.computeBoundingBox(); const b = G.boundingBox; G.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2); p = this.pools[w] = this.inst(G, this.imat, CAP); p.k = SIZE[w] || (w[1] === '_' ? 1.9 : w === 'bow' ? 1.05 : this.a.W[w].slot === 2 ? 1.75 : 1.3); p.up = LOW[w] || (w[1] === '_' ? .13 : .4); }
       const n = Math.min(CAP, l.length); for (let i = 0; i < n; i++) { const o = l[i]; p.setMatrixAt(i, M.compose(A.set(o.x, o.y + p.up, o.z), Q.setFromEuler(E.set(0, 0, w[1] === '_' ? 0 : .22)), S.setScalar(p.k))); p.iL.setXYZW(i, o.lit[0], o.lit[1], o.lit[2], o.lit[7]); p.iP.setXYZW(i, o.i * 1.7 % 6.28, w[1] === '_' ? 1e-4 : .7, p.k, 0); if (w[1] !== '_' && g < 220) { const q = COL[ITEMS[w] ? 4 : o.q]; this.glow.setMatrixAt(g, M.makeTranslation(o.x, o.y, o.z)); this.glow.iL.setXYZW(g++, q.r, q.g, q.b, ITEMS[w] ? .5 : .75 + o.q * .3); } } this.flush(p, n);
     }
-    const n = [0, 0, 0]; for (const b of this.boxes) { const dx = b.x - c.x, dz = b.z - c.z; if (dx * dx + dz * dz > r2 * 1.4 || Math.abs(b.y - c.y) > 34) { b.vis = false; continue; } L.push(b); if (!b.vis || !b.lit) continue; const k = b.k - 1, i = n[k]++, [o, t] = this.chest[k], h = k === 1 ? .4 : .455, d = k === 1 ? -.25 : -.29; Q.setFromEuler(E.set(0, b.r, 0)); o.setMatrixAt(i, M.compose(A.set(b.x, b.y, b.z), Q, S.setScalar(1))); B.set(0, h, d).applyQuaternion(Q).add(A); const e = b.open * b.open * (3 - 2 * b.open); t.setMatrixAt(i, M.compose(B, Q.multiply(QX.setFromAxisAngle(AX, -1.95 * e)), S)); for (const q of [o, t]) { q.iL.setXYZW(i, b.lit[0], b.lit[1], b.lit[2], b.lit[7]); q.iP.setXYZW(i, 0, 0, 1, 0); } if (!this.opened.has(b.c) && g < 220 && k !== 1) { const q = k === 2 ? COL[2] : COL[3]; this.glow.setMatrixAt(g, M.compose(A, Q.identity(), S.set(1.7, 1.2, 1.7))); this.glow.iL.setXYZW(g++, q.r, q.g, q.b, .8); } }
+    const n = [0, 0, 0]; for (const b of this.boxes) { if (b.lost) continue; const dx = b.x - c.x, dz = b.z - c.z; if (dx * dx + dz * dz > r2 * 1.4 || Math.abs(b.y - c.y) > 34) { b.vis = false; continue; } L.push(b); if (!b.vis || !b.lit) continue; const k = b.k - 1, i = n[k]++, [o, t] = this.chest[k], h = k === 1 ? .4 : .455, d = k === 1 ? -.25 : -.29; Q.setFromEuler(E.set(0, b.r, 0)); o.setMatrixAt(i, M.compose(A.set(b.x, b.y, b.z), Q, S.setScalar(1))); B.set(0, h, d).applyQuaternion(Q).add(A); const e = b.open * b.open * (3 - 2 * b.open); t.setMatrixAt(i, M.compose(B, Q.multiply(QX.setFromAxisAngle(AX, -1.95 * e)), S)); for (const q of [o, t]) { q.iL.setXYZW(i, b.lit[0], b.lit[1], b.lit[2], b.lit[7]); q.iP.setXYZW(i, 0, 0, 1, 0); } if (!this.opened.has(b.c) && g < 220 && k !== 1) { const q = k === 2 ? COL[2] : COL[3]; this.glow.setMatrixAt(g, M.compose(A, Q.identity(), S.set(1.7, 1.2, 1.7))); this.glow.iL.setXYZW(g++, q.r, q.g, q.b, .8); } }
     n.forEach((v, k) => { this.flush(this.chest[k][0], v); this.flush(this.chest[k][1], v); }); this.flush(this.glow, g);
   }
 
@@ -215,19 +215,19 @@ export class Royale {
   land() { const g = this.g, b = g.body; this.air = 0; this.actor?.dispose(); this.actor = null; g.orbit = null; const pt = clamp(b.pitch, -.5, .5); b.spawn(b.p.x, b.p.y, b.p.z, b.yaw); b.pitch = pt; this.a.vm.land = 1.2; this.a.audio.step(g.floor(b.p), null, 1.4); g.cur = null; g.equip('knife'); this.hud.area(true); }
 
   // Aides au déplacement : ascenseurs d'air et eau.
-  move() { const p = this.g.body.p; let lift = null; for (const [x, z, r, a, b] of this.map.lifts || []) if (Math.hypot(p.x - x, p.z - z) < r + .25 && p.y > a - 1 && p.y < b + 1.6) lift = b; const wet = this.map.water !== undefined && p.y < this.map.water - .45; return this.gear.help({ lift, wet, slow: (this.heal ? .55 : 1) * (wet ? .62 : 1) }); }
+  move() { const p = this.g.body.p; let lift = null; for (const [x, z, r, a, b] of this.map.lifts || []) if (!(this.sites.down.size && this.sites.dead([x, z])) && Math.hypot(p.x - x, p.z - z) < r + .25 && p.y > a - 1 && p.y < b + 1.6) lift = b; const wet = this.map.water !== undefined && p.y < this.map.water - .45; return this.gear.help({ lift, wet, slow: (this.heal ? .55 : 1) * (wet ? .62 : 1) }); }
   tick(dt, now) { if (this.heal && (this.heal.t += dt) > this.heal.d + 1) this.heal = null; if (now > (this.aimAt || 0)) { this.aimAt = now + .05; this.aim(); } }
 
   // ---- messages --------------------------------------------------------------------
   // Renvoie vrai si le message est entièrement traité ici.
   on(m) {
-    const g = this.g, A = this.a, now = T(); if (this.volt?.on(m) || this.gear.on(m)) return true;
+    const g = this.g, A = this.a, now = T(); if (this.volt?.on(m) || this.gear.on(m) || this.sites.on(m)) return true;
     switch (m.t) {
       case 's': if (m.i) { for (const q of m.i[0]) this.add(q); for (const i of m.i[1]) this.items.delete(i); for (const c of m.i[2]) this.unlock(c); this.refAt = 0; } return false;
       case 'wt': this.startAt = now + m.left; return true;
       case 'go': {
         const tm = new Map(m.tm); for (const p of g.players()) { p.tm = tm.get(p.id) ?? p.tm; p.al = 1; } for (const e of g.ents.values()) { e.alive = false; e.buf.length = 0; e.air = 0; e.at = 0; e.dance(); if (e.sol) { e.sol.dead = 0; e.sol.root.visible = false; } }
-        g.stopDance(true); this.items.clear(); for (const i of m.loot) this.add(i); this.opened.clear(); for (const c of this.boxes) c.open = 0; this.setBus(m.bus); this.setZone(m.zn); this.setBoss(m.v); this.gear.load(m); this.al = m.al; this.ph = 'fly'; this.refAt = 0; this.slots.fill(null); this.sel = -1; for (const k in this.am) this.am[k] = 0;
+        g.stopDance(true); this.items.clear(); for (const i of m.loot) this.add(i); this.opened.clear(); for (const c of this.boxes) c.open = 0; this.setBus(m.bus); this.setZone(m.zn); this.setBoss(m.v); this.gear.load(m); this.sites.load(m); this.al = m.al; this.ph = 'fly'; this.refAt = 0; this.slots.fill(null); this.sel = -1; for (const k in this.am) this.am[k] = 0;
         if (tm.has(g.you)) { g.alive = true; g.hp = 100; this.air = 1; g.orbit = null; this.orbit = { yaw: this.path.yaw + .5, pitch: -.32 }; this.place = 0; A.ui.hp(100); } this.hud.inv(); A.audio.cap(true); this.hud.go(); return true;
       }
       case 'jp': { const b = g.body; b.spawn(m.x, m.y, m.z, this.orbit.yaw); b.pitch = clamp(this.orbit.pitch, -.9, -.2); this.air = 2; this.jumpAt = now; g.orbit = null; const y = this.path?.yaw || 0; this.v.set(-Math.sin(y) * 12, -4, -Math.cos(y) * 12); A.audio.tick({ f: 500, f1: 1500, d: .6, g: .5, q: .5 }); return true; }

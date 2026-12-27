@@ -29,6 +29,12 @@ function mask(map) {
 
 const LAVA = `vec3 lava( vec2 p, float t ) { vec4 a = texture2D( uNoise, p * .034 + vec2( t * .0021, t * .0013 ) ), b = texture2D( uNoise, p * .11 - vec2( t * .0032, t * .0011 ) + a.rg * .12 ); float k = smoothstep( .40, .74, a.r * .55 + b.a * .55 ), v = smoothstep( .085, .0, abs( b.g - .5 ) ); return vec3( .030, .012, .008 ) + vec3( 3.4, .62, .055 ) * ( k * .95 + v * .55 ) + vec3( 2.2, 1.5, .35 ) * k * k * k; }`;
 
+// Cascade de lave de la grotte.
+const fallMat = U => new THREE.ShaderMaterial({ uniforms: { uNoise: U.uNoise, uTime: U.uTime }, side: THREE.DoubleSide, vertexShader: 'varying vec2 vP; uniform float uTime; void main() { vP = vec2( uv.x * 3.4, position.y ); vec3 p = position; p.xz *= 1.0 + .10 * sin( position.y * 1.7 + uTime * 5.0 ) + .07 * sin( position.y * 4.1 + uTime * 9.0 ); gl_Position = projectionMatrix * modelViewMatrix * vec4( p, 1.0 ); }', fragmentShader: `varying vec2 vP; uniform sampler2D uNoise; uniform float uTime; ${LAVA} void main() { float n = texture2D( uNoise, vec2( vP.x * .22, vP.y * .035 + uTime * .16 ) ).r; vec3 c = lava( vec2( vP.x * 1.6, vP.y * .5 + uTime * 2.6 ), uTime ) * .8 + vec3( 2.1, .55, .06 ) * smoothstep( .35, .75, n ); gl_FragColor = vec4( c, 1.0 );
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}` });
+
 export const terrain = {
   layers: LAY,
   async load(W) { const lo = !!W.opt.cheap, n = lo ? 512 : W.opt.tex; W.ground = { c: await stack(n, lo ? 'f' : 'c'), n: lo ? null : await stack(n, 'n'), mask: W.ground?.mask || mask(W.map) }; for (const [id, t] of store) if (t !== W.ground.c && t !== W.ground.n) { t.dispose(); store.delete(id); } },
@@ -38,7 +44,7 @@ export const terrain = {
     const R = W.physics.relief, { n, m, s, hx, hz, raw } = R, h = (i, j) => raw[clamp(j, 0, m - 1) * n + clamp(i, 0, n - 1)], b = W.bucket('~sol'), base = W.nv, C = [[.09, .12, .05], [.55, .42, .27], [.78, .82, .88], [.05, .045, .042]], z = W.map.relief.z, N = W.gn = new Float32Array(n * m * 3); W.gb = base; W.nv += n * m;
     for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const x = (h(i - 1, j) - h(i + 1, j)) / (2 * s), q = (h(i, j - 1) - h(i, j + 1)) / (2 * s), l = Math.hypot(x, 1, q), o = (j * n + i) * 3; N[o] = x / l; N[o + 1] = 1 / l; N[o + 2] = q / l; }
     const put = (i, j) => { const o = j * n + i, a = z.charCodeAt(o * 3) / 9 - 48 / 9, e = z.charCodeAt(o * 3 + 1) / 9 - 48 / 9, d = z.charCodeAt(o * 3 + 2) / 9 - 48 / 9, g = Math.max(0, 1 - a - e - d); b.p.push(i * s - hx, raw[o], j * s - hz); b.n.push(N[o * 3], N[o * 3 + 1], N[o * 3 + 2]); for (let q = 0; q < 3; q++) b.c.push(C[0][q] * g + C[1][q] * a + C[2][q] * e + C[3][q] * d); b.u.push(0, 0); b.l.push(-1); b.q.push(0, 0); b.v.push(base + o); };
-    for (let j = 0; j < m - 1; j++) for (let i = 0; i < n - 1; i++) { put(i, j); put(i, j + 1); put(i + 1, j); put(i + 1, j); put(i, j + 1); put(i + 1, j + 1); }
+    for (let j = 0; j < m - 1; j++) for (let i = 0; i < n - 1; i++) { if (R.void((i + .5) * s - hx, (j + .5) * s - hz, R.holes)) continue; put(i, j); put(i, j + 1); put(i + 1, j); put(i + 1, j); put(i, j + 1); put(i + 1, j + 1); }
     const P = W.bucket('paint'), H = (x, z) => R.h(x, z, raw) + .045;
     for (const [pts, w, t] of W.map.roads) if (t === 'a') for (let q = 1; q < pts.length; q++) {
       const [ax, az] = pts[q - 1], [bx, bz] = pts[q], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L; for (let d = 4; d < L - 5; d += 5.5) {
@@ -55,7 +61,7 @@ export const terrain = {
       for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) {
         const o = (J + j) * n + I + i, q = j * w + i; p.set([(I + i) * s - hx, raw[o], (J + j) * s - hz], q * 3); top = Math.max(top, raw[o]); for (let c = 0; c < 3; c++) { N[q * 4 + c] = W.gn[o * 3 + c] * 127; k[q * 4 + c] = (z.charCodeAt(o * 3 + c) - 48) * 28.33; }
         for (let c = 0; c < 4; c++) b[q * 4 + c] = bake ? bake[(W.gb + o) * 4 + c] : c < 3 ? dk : 255;
-        if (i < w - 1 && j < d - 1) X.push(q, q + w, q + 1, q + 1, q + w, q + w + 1);
+        if (i < w - 1 && j < d - 1 && !R.void((I + i + .5) * s - hx, (J + j + .5) * s - hz, R.holes)) X.push(q, q + w, q + 1, q + 1, q + w, q + w + 1);
       }
       if (top < W.map.water - 2.5) continue;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); g.setAttribute('kw', new THREE.BufferAttribute(k, 4, true)); g.setAttribute('bake', new THREE.BufferAttribute(b, 4, true)); g.setIndex(X);
@@ -109,6 +115,7 @@ export const terrain = {
       let f = sh.fragmentShader.replace('#include <map_fragment>', `
   vec2 p = vWp.xz, q = ( p + vec2( ${W.map.hx.toFixed(1)}, ${W.map.hz.toFixed(1)} ) ) * ${(1 / R.s).toFixed(5)}, iq = clamp( floor( q ), vec2( 0.0 ), vec2( ${R.n - 2}.0, ${R.m - 2}.0 ) ), fq = clamp( q - iq, 0.0, 1.0 ); ivec2 e = ivec2( iq );
   float deep = ${W.map.water.toFixed(2)} - mix( mix( texelFetch( uDeep, e, 0 ).r, texelFetch( uDeep, e + ivec2( 1, 0 ), 0 ).r, fq.x ), mix( texelFetch( uDeep, e + ivec2( 0, 1 ), 0 ).r, texelFetch( uDeep, e + ivec2( 1, 1 ), 0 ).r, fq.x ), fq.y );
+  if ( deep < -.4 ) discard;
   vec4 a1 = texture2D( uNoise, p * .021 + uTime * vec2( .0050, .0032 ) ), a2 = texture2D( uNoise, p * .083 - uTime * vec2( .0085, .0040 ) ), a3 = texture2D( uNoise, p * .33 + uTime * vec2( .013, -.017 ) );
   float foam = smoothstep( .42 + .20 * sin( uTime * .8 + a1.r * 9.0 ), .0, deep - a3.r * .30 ) * smoothstep( .30, .62, a2.g + a3.r * .35 ); diffuseColor.rgb = mix( mix( vec3( .050, .205, .205 ), diffuseColor.rgb, smoothstep( .3, 3.2, deep ) ), vec3( .80, .84, .84 ), foam ); diffuseColor.a = max( smoothstep( -.05, 3.5, deep ) * .95 + .05, foam * .9 );`)
         .replace('#include <normal_fragment_maps>', 'vec2 wv = ( a1.rg - .5 ) * .20 + ( a2.rg - .5 ) * .16 + ( a3.rg - .5 ) * .10; float far = 1.0 / ( 1.0 + length( vViewPosition ) * .012 ); normal = normalize( ( viewMatrix * vec4( normalize( vec3( wv.x * far, 1.0, wv.y * far ) ), 0.0 ) ).xyz );')
@@ -119,9 +126,13 @@ export const terrain = {
   },
 
   crater(W) {
-    const l = W.map.lava, g = new THREE.CircleGeometry(l.r + 1.4, 40); g.rotateX(-Math.PI / 2); const m = new THREE.MeshBasicMaterial();
+    const l = W.map.lava, m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     m.onBeforeCompile = sh => { Object.assign(sh.uniforms, W.U); sh.vertexShader = 'varying vec2 vP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position.xz;'); sh.fragmentShader = `varying vec2 vP; uniform sampler2D uNoise; uniform float uTime;\n${LAVA}\n` + sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb = lava( vP * .8, uTime * 1.6 ) * 1.15;'); };
-    m.customProgramCacheKey = () => 'lave'; const o = new THREE.Mesh(g, m); o.name = '~lave'; o.position.set(l.x, l.y, l.z); o.updateMatrix(); o.matrixAutoUpdate = false; W.scene.add(o); W.disposables.push(g, m);
+    m.customProgramCacheKey = () => 'lave'; W.disposables.push(m);
+    for (const [x, y, z, r, fall] of [[l.x, l.y, l.z, l.r + 1.4, 0], ...l.pools.map(p => [...p, 13.2])]) {
+      const g = new THREE.CircleGeometry(r, 40); g.rotateX(-Math.PI / 2); const o = new THREE.Mesh(g, m); o.name = '~lave'; o.position.set(x, y, z); o.updateMatrix(); o.matrixAutoUpdate = false; W.scene.add(o); W.disposables.push(g);
+      if (fall) { const c = new THREE.CylinderGeometry(.55, 1.15, fall, 14, 8, true), f = fallMat(W.U), q = new THREE.Mesh(c, f); q.name = '~chute'; q.position.set(x, y + fall / 2, z); q.updateMatrix(); q.matrixAutoUpdate = false; W.scene.add(q); W.disposables.push(c, f); }
+    }
   },
 
   // Changement de qualité en jeu.

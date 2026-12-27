@@ -37,17 +37,20 @@ def line(w, a, b, r=.28):
 S = .5                              # pas de la grille
 
 
-def grid(w):
+def grid(w, box=None):
     nodes, cells, rel = [], {}, w.relief
-    for ix in range(-math.floor(w.hx / S), math.floor(w.hx / S)):
-        for iz in range(-math.floor(w.hz / S), math.floor(w.hz / S)):
+    x0, z0, x1, z1 = [math.floor(v / S) for v in box or (-w.hx, -w.hz, w.hx, w.hz)]
+    for ix in range(x0, x1):
+        for iz in range(z0, z1):
             x, z = (ix + .5) * S, (iz + .5) * S
             h = rel.h(x, z)
-            tops = {round(h, 3)} if h > -1.0 else set()
+            odd = (math.floor(x / 4), math.floor(z / 4)) in rel.odd
+            low = -30 if odd and (rel.void(x, z, rel.under) or rel.void(x, z, rel.holes)) else h     # galeries sous le terrain
+            tops = {round(h, 3)} if h > -1.0 and not (odd and rel.void(x, z, rel.holes)) else set()
             for i in w.near(x, z):
                 bx, bz, y0, y1, hw, hd, c, s = w.boxes[i]
                 px, pz = x - bx, z - bz
-                if y1 > h and abs(px * c - pz * s) <= hw and abs(px * s + pz * c) <= hd:
+                if y1 > low and abs(px * c - pz * s) <= hw and abs(px * s + pz * c) <= hd:
                     tops.add(round(y1, 3))
             for y in tops:
                 if not w.blocked(x, z, y):

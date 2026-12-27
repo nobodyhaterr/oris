@@ -10,6 +10,7 @@ import math
 import os
 
 from maps import E, Q, W, Map
+from ouvrages import FOGS, bridges, cave, towers, train, tunnels, work
 
 HX, HZ, STEP = 250, 155, 2.5
 WATER, WADE = -.6, -1.85              # surface de l'eau, fond praticable (au-delà on nage)
@@ -91,16 +92,6 @@ def fbm(x, z, s=1, o=4):
 def smooth(a, b, v):
     v = max(0, min(1, (v - a) / (b - a)))
     return v * v * (3 - 2 * v)
-
-
-def seg(x, z, pts):
-    """Distance à une ligne brisée."""
-    best = 1e9
-    for (ax, az), (bx, bz) in zip(pts, pts[1:]):
-        dx, dz = bx - ax, bz - az
-        t = max(0, min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)))
-        best = min(best, math.hypot(x - ax - dx * t, z - az - dz * t))
-    return best
 
 
 def seg(x, z, pts):
@@ -218,6 +209,7 @@ class Island(Map):
         self.n, self.m = int(2 * HX / STEP) + 1, int(2 * HZ / STEP) + 1
         self.hgt = [round(height(-HX + i * STEP, -HZ + j * STEP) * 100) for j in range(self.m) for i in range(self.n)]
         self.loot, self.lifts, self.taken = [], [], []
+        self.works, self.under, self.holes, self.pools, self.watch, self.rail = [], [], [], [], [], None      # voir ouvrages.py
 
     def move(self, dx=0, dz=0):
         self.ox, self.oz = dx, dz
@@ -287,7 +279,11 @@ class Island(Map):
             self.box(gx, gz, .46 if ux else w, .46 if uz else w, top - g + .5, g - .5, m="concrete", t="#b9b2a4")
 
     # ---- petites maisons -------------------------------------------------
-    def house(self, x0, z0, x1, z1, floors=1, m="plaster", t="#efe3cf", door="s", roof="#8a4b38", trim="#6b4a2f", h=3.2, flat=False, chest=1):
+    def house(self, *a, **k):
+        with work(self, "Maison"):
+            return self._house(*a, **k)
+
+    def _house(self, x0, z0, x1, z1, floors=1, m="plaster", t="#efe3cf", door="s", roof="#8a4b38", trim="#6b4a2f", h=3.2, flat=False, chest=1):
         y = max(self.y(x, z) for x in (x0, x1, (x0 + x1) / 2) for z in (z0, z1, (z0 + z1) / 2)) + .06
         lo = min(self.y(x, z) for x in (x0, x1) for z in (z0, z1))
         self.free(x0 - .6, z0 - .6, x1 + .6, z1 + .6)
@@ -410,8 +406,12 @@ class Island(Map):
                 self.crate(x, z, 1.0, y)
             self._keep = self._keep + [(x - 1.1, z - 1.1, x + 1.1, z + 1.1)]
 
-    def tower(self, x0, z0, x1, z1, floors, t="#b9b4a8", h=F, y=0, m="concrete", lift=True, doors="nsew"):
-        """Immeuble entièrement visitable, du hall au toit."""
+    def tower(self, *a, **k):
+        with work(self, "Immeuble", 3, "tower"):
+            self._tower(*a, **k)
+
+    def _tower(self, x0, z0, x1, z1, floors, t="#b9b4a8", h=F, y=0, m="concrete", lift=True, doors="nsew", sky=()):
+        """Immeuble entièrement visitable, du hall au toit. sky : {étage: côtés ouverts sur une passerelle}."""
         self.free(x0, z0, x1, z1)
         cx, cz = (x0 + x1) / 2 - 1.2, (z0 + z1) / 2
         holes, L = self.core(cx, cz, y, floors, h, lift), math.ceil(h / .42) * .46
@@ -419,7 +419,7 @@ class Island(Map):
             fy = y + f * h
             if f:
                 self.plate(x0 + .02, z0 + .02, x1 - .02, z1 - .02, fy, holes[f], .28, "concrete", "#a7a59e")
-            self.storey(x0, z0, x1, z1, fy, h - .28, m, t, doors=doors if f == 0 else "", gap=(1.0, 2.6) if f else (1.0, 2.8))
+            self.storey(x0, z0, x1, z1, fy, h - .28, m, t, doors=doors if f == 0 else dict(sky).get(f, ""), gap=(1.0, 2.6) if f else (1.0, 2.8))
             self._keep = [(cx - L / 2 - 1.6, cz - 1.8, cx + L / 2 + 4.6, cz + 1.8)]
             self.furnish(x0, z0, x1, z1, fy)
             self.spot(x0 + 1.5, z0 + 1.5, fy, 1 if f % 3 == 2 else 0, E)
@@ -548,8 +548,19 @@ def city(g):
               (-51, 71, -36, 93, 59, "#7a94a0"), (-31, 71, -18, 93, 38, "#8f8a80"), (-93, 103, -74, 123, 73, "#4f7391"), (-70, 104, -61, 122, 24, "#a68a6c"), (-28, 104, -18, 122, 48, "#6b8799")):
         g.block(*a)
     g.tower(-92, 41, -75, 58, 12, "#c9c2b2")
-    g.tower(-6, 42, 12, 58, 9, "#b98f73")
-    g.tower(-7, 73, 10, 90, 8, "#a9b1ac")
+    a = len(g.works)
+    g.tower(-6, 42, 12, 58, 9, "#b98f73", sky=((5, "s"),))
+    g.tower(-7, 73, 10, 90, 8, "#a9b1ac", sky=((5, "n"),))
+    with work(g, "Passerelle des toits", 1, "bridge", (a, a + 1)):                 # relie les deux immeubles au-dessus de l'avenue
+        g.rect(.7, 57.7, 3.8, 73.3, .35, 5 * F - .35, m="concrete", t="#8f9498")
+        for x in (.76, 3.74):
+            g.rect(x - .06, 58, x + .06, 73, 1.0, 5 * F, m="panel", t="#46545e")
+            g.rect(x - .05, 58, x + .05, 73, .08, 5 * F + 1.0, m="glow", t="#4fc3ff", c=0)
+        g.rect(.6, 58, 3.9, 73, .16, 5 * F + 2.7, m="metal", t="#46545e")
+        for z in (61.7, 65.5, 69.3):
+            for x in (.76, 3.74):
+                g.rect(x - .06, z - .06, x + .06, z + .06, 2.7, 5 * F, m="metal", t="#46545e")
+    g.spot(2.25, 65.5, 5 * F, 1, 0)
     g.tower(-49, 104, -32, 120, 7, "#c4b196")
     g.move(-216, 143); parking(g); g.move()
     g.house(-136, 104, -122, 116, 2, "brick", "#cdb9a5", "n", h=3.6, flat=True); g.house(-118, 104, -105, 116, 2, "plaster", "#d9cbb4", "n", h=3.4, flat=True)
@@ -679,10 +690,10 @@ def pyramid(g):
     for sx in (-1, 1):
         for sz in (-1, 1):
             g.box(cx + sx * 1.9, cz + sz * 1.9, .5, .5, 2.6, top, m="concrete", t="#c9a273")
-            g.box(cx + sx * 4, cz + sz * 3.4, .8, .8, 3.8, y, m="concrete", t="#b98f63")
+        g.box(cx + sx * 4.6, cz - 3.4, .8, .8, 3.8, y, m="concrete", t="#b98f63")
     g.rect(cx - 2.6, cz - 2.6, cx + 2.6, cz + 2.6, .4, top + 2.6, m="concrete", t="#c9a273")
-    g.box(cx, cz + 2.6, 2.6, 1.4, .9, y, m="concrete", t="#b98f63")
-    g.spot(cx, cz + 2.6, y + .9, 3, math.pi); g.spot(cx - 4.4, cz, y, 1, E); g.spot(cx + 4.4, cz, y, 0); g.spot(cx, cz, top, 1, 0)
+    g.box(cx, cz - .4, 2.4, 1.3, .8, y, m="concrete", t="#b98f63")
+    g.spot(cx, cz - .4, y + .8, 3, 0); g.spot(cx - 4.4, cz, y, 1, E); g.spot(cx + 4.4, cz, y, 0); g.spot(cx, cz, top, 1, 0)
     g.light(cx - 3, y + 3, cz + 2, "#ff9d4a", 12, 10); g.light(cx + 3, y + 3, cz - 3, "#ff9d4a", 12, 10); g.light(cx, y + 2.6, cz - 11, "#ff9d4a", 8, 8)
     for x, z in ((86, 95), (114, 95)):
         g.box(x, z, 1.5, 1.5, 7, g.y(x, z) - .4, m="concrete", t="#c9a273"); g.box(x, z, 1, 1, 1.6, g.y(x, z) + 6.6, m="concrete", t="#dcb887")
@@ -695,7 +706,7 @@ def desert(g):
     for i in range(9):
         a = i * .7
         g.tree("palm", *[round(v, 2) for v in (-202 + math.cos(a) * (12 + i % 3), 18 + math.sin(a) * (12 + i % 2 * 2))], .9 + i % 4 * .1)
-    for x, z in ((-178, 66), (-192, 78), (-174, 88), (-204, 62), (-160, 100), (-214, 40), (-222, 74), (180, 104), (196, 86), (206, 70), (188, 116), (210, 92)):
+    for x, z in ((-182, 63.5), (-190, 79.5), (-173, 90), (-204, 62), (-160, 100), (-214, 40), (-222, 74), (180, 104), (196, 86), (206, 70), (188, 116), (210, 92)):
         g.tree("palm", x, z, .9 + int(abs(x * 7 + z)) % 5 * .08)
     n = 0
     while n < 20:
@@ -735,6 +746,14 @@ def ice(g):
     g.free(-112, -72, -68, -44)
     def base(x0, z0, x1, z1, fl, t, **ops):
         g.rect(x0, z0, x1, z1, .2, y, m="concrete", t="#b9c2c4")
+        with work(g, "Laboratoire"):
+            shell(x0, z0, x1, z1, fl, t, ops)
+        g.light((x0 + x1) / 2, y + 2.9, (z0 + z1) / 2, "#eaf6ff", 12, 12)
+        for f in range(fl):
+            fy = y + .2 + f * 3.3
+            g.spot(x1 - 1.4, z1 - 1.4, fy, 1 if f == fl - 1 else 0, W); g.spot(x1 - 1.4, z0 + 1.4, fy, 0); g.spot(x0 + 1.6, z1 - 1.5, fy, 2 if f == 0 else 0)
+
+    def shell(x0, z0, x1, z1, fl, t, ops):
         for f in range(fl):
             fy = y + .2 + f * 3.3
             g.building(x0, z0, x1, z1, 3.3, y=fy, m="panel", t=t, trim="#4a555b", **(ops if not f else dict(n=ops.get("e", ()) and (((x0 + x1) / 2, 2, 1, 2.2, "win"),), s=(((x0 + x1) / 2, 2, 1, 2.2, "win"),), w=(((z0 + z1) / 2, 1.6, 1, 2.2, "win"),), e=(((z0 + z1) / 2, 1.6, 1, 2.2, "win"),))))
@@ -742,10 +761,6 @@ def ice(g):
                 g.plate(x0 + .3, z0 + .3, x1 - .3, z1 - .3, fy, [(x0 + .6, z0 + 1, x0 + 2.1, z0 + 4.8)], .2, "metal", "#9aa6aa")
                 g.flight(x0 + 1.35, z0 + 5, "n", 1.4, fy - 3.3, fy, "metal", "#8a9296")
         g.rect(x0 - .3, z0 - .3, x1 + .3, z1 + .3, .3, y + .2 + fl * 3.3, m="snow")
-        g.light((x0 + x1) / 2, y + 2.9, (z0 + z1) / 2, "#eaf6ff", 12, 12)
-        for f in range(fl):
-            fy = y + .2 + f * 3.3
-            g.spot(x1 - 1.4, z1 - 1.4, fy, 1 if f == fl - 1 else 0, W); g.spot(x1 - 1.4, z0 + 1.4, fy, 0); g.spot(x0 + 1.6, z1 - 1.5, fy, 2 if f == 0 else 0)
     base(-110, -70, -96, -58, 2, white, s=((-103, 1.4, 0, 2.2, "door"),), e=((-64, 1.4, 0, 2.2, "door"),), n=((-103, 2, 1, 2.2, "win"),), w=((-64, 1.6, 1, 2.2, "win"),))
     base(-86, -70, -70, -61, 1, red, s=((-78, 2.6, 0, 2.6),), w=((-65.5, 1.3, 0, 2.2, "door"),), n=((-82, 1.6, 1, 2.2, "win"), (-74, 1.6, 1, 2.2, "win")), e=((-65.5, 1.6, 1, 2.2, "win"),))
     base(-88, -54, -76, -45, 1, blue, n=((-82, 1.4, 0, 2.2, "door"),), w=((-49.5, 1.6, 1, 2.2, "win"),), s=((-82, 1.3, 0, 2.2, "door"),), e=((-49.5, 1.6, 1, 2.2, "win"),))
@@ -806,7 +821,7 @@ def village(g):
         g.house(x0, z0, x1, z1, f, "plaster", t, d, rf)
     y = g.y(-96, 12)
     g.building(-99, 9, -93, 15, 10, y=y, m="brick", t="#d8cfc2", n=((-96, 1.4, 0, 2.3, "door"),), s=((-96, 1.2, 6.6, 8.6, "win"),), e=((12, 1.2, 6.6, 8.6, "win"),), w=((12, 1.2, 6.6, 8.6, "win"),)); g.free(-99.5, 8.5, -92.5, 15.5)
-    g.plate(-98.7, 9.3, -93.3, 14.7, y + 5.6, [(-97.5, 9.35, -94.4, 10.6)], .2, "wood", "#8d7355"); g.flight(-97.9, 14.5, "n", 1.3, y, y + 3.0, "wood", "#8d7355"); g.rect(-98.7, 9.3, -97.5, 10.86, .2, y + 2.8, m="wood", t="#8d7355"); g.flight(-97.5, 9.95, "e", 1.1, y + 3, y + 5.6, "wood", "#8d7355")
+    g.plate(-98.7, 9.3, -93.3, 14.7, y + 5.6, [(-97.5, 9.35, -94.4, 10.6)], .2, "wood", "#8d7355"); g.flight(-97.9, 13.95, "n", 1.3, y, y + 3.0, "wood", "#8d7355"); g.rect(-98.7, 9.3, -97.5, 10.86, .2, y + 2.8, m="wood", t="#8d7355"); g.flight(-97.5, 9.95, "e", 1.1, y + 3, y + 5.6, "wood", "#8d7355")
     g.prop("roof", -96, 12, y + 10, 0, 1, "#5b4636", L=6.8, W=6.8, h=4.6, g="#d8cfc2", gm="brick", hip=1); g.hit(-96, 12, 6.4, 6.4, 1.2, y + 10); g.hit(-96, 12, 3.8, 3.8, 1.6, y + 11.2); g.spot(-94.2, 13, y + 5.6, 1, W); g.spot(-95, 13, y, 0)
 
 
@@ -823,14 +838,19 @@ def station(g):
     car(g, 10.4, -62.6, Q); car(g, -10, -62, .4); g.spot(10.5, -58, y + 5.12, 1, 0); g.spot(4, -66, None, 0)
 
 
-def farm(g):
-    # ferme : grange, silos, champs
-    y = g.y(12, 74)
+def barn(g, y):
     g.building(8, 66, 24, 82, 5.4, y=y, m="wood", t="#9c4a38", w=((74, 4, 0, 3.8),), e=((74, 4, 0, 3.8),), n=((16, 1.6, 2.6, 4, "win"),), s=((16, 1.6, 2.6, 4, "win"),), trim="#e6dccb"); g.free(7, 65, 25, 83)
     g.plate(8.3, 76.6, 23.7, 81.7, y + 2.9, [(9.4, 76.6, 11, 80.4)], .2, "wood", "#a8834f"); g.flight(10.2, 80.8, "n", 1.5, y, y + 2.9, "wood", "#a8834f")
     g.prop("roof", 16, 74, y + 5.4, 0, 1, "#6f7a80", L=17, W=17, h=4.4, g="#9c4a38", gm="wood", m="corrugated")
     for i in range(6):
         g.box(16, 74, 17, 17 * (1 - (i + .5) / 6), 4.4 / 6, y + 5.4 + i * 4.4 / 6, m="metal", v=0)
+
+
+def farm(g):
+    # ferme : grange, silos, champs
+    y = g.y(12, 74)
+    with work(g, "Grange"):
+        barn(g, y)
     for x, z, k in ((11, 69, 0), (13, 68.6, 0), (21, 70, 0), (12, 69, 1.2), (20, 79, 2.92), (15, 80, 2.92)):
         g.box(x, z, 1.7, 1.1, 1.1, y + k, m="cloth", t="#c9a95a")
     g.spot(22, 80, y + 2.9, 1, W); g.spot(22, 68, y, 0); g.spot(14, 78, y, 2)
@@ -841,33 +861,21 @@ def farm(g):
         yy = g.y(x, z); g.box(x, z, 1.7, 1.1, 1.1, yy, m="cloth", t="#c9a95a", r=x * .3); g.spot(x + 1.4, z + .8, None, 0)
 
 
-def radio(g):
-    # tour radio, au nord
-    x, z = -30, -112
-    yy = g.y(x, z); g.free(x - 3, z - 3, x + 3, z + 3)
-    for a in (-1.6, 1.6):
-        for b in (-1.6, 1.6):
-            g.box(x + a, z + b, .24, .24, 15, yy - .3, m="metal", t="#b8412f")
-    for i in range(4):
-        q = yy + (i + 1) * 3.5; hole = (x - 1.5, z - 1.4, x + 1.5, z) if i % 2 == 0 else (x - 1.5, z, x + 1.5, z + 1.4)
-        g.plate(x - 1.7, z - 1.7, x + 1.7, z + 1.7, q, [hole] if i < 3 else [(x - 1.5, z, x + 1.5, z + 1.4)], .12, "metal", "#8a9296"); g.flight(x - 1.55 if i % 2 == 0 else x + 1.55, z - .7 if i % 2 == 0 else z + .7, "e" if i % 2 == 0 else "w", 1.2, q - 3.5, q, "metal", "#8a9296", .345)
-    g.spot(x + .8, z - .9, yy + 14, 1, 0); g.prop("antenna", x + 1.2, z - 1.2, yy + 14)
-
-
 def country(g):
     g.move(246, 53); village(g)
     g.move(122, 172); station(g)
     g.move(52, -82); farm(g)
-    g.move(198, 28); radio(g); g.move()
+    g.move()
     g.tower(154, 86, 171, 102, 5, "#b7a58c"); g.house(176, 86, 190, 98, 2, "brick", "#cbb8a4", "w", h=3.4, flat=True); g.house(154, 108, 168, 120, 2, "plaster", "#d9cbb4", "e", h=3.4, flat=True); g.house(176, 106, 190, 118, 1, "brick", "#c9a68c", "w", h=3.4, flat=True)
-    y = g.y(104, 2)                                              # cabane de la clairière et poste forestier
+    # cabane de la clairière et poste forestier
     g.house(98, -4, 107, 4, 1, "wood", "#a8814f", "e", "#4f5b46", h=2.9); g.house(160, -110, 170, -101, 2, "wood", "#8f6c44", "s", "#4f5b46", h=2.9); g.house(44, 100, 53, 109, 1, "wood", "#9a7345", "n", "#5b4636", h=2.9)
+    train(g); bridges(g)
     r = g.rng
-    woods = ((lambda x, z: smooth(108, 126, x) * smooth(-14, -30, z), (100, 225, -145, -8), 230, 1.5), (lambda x, z: smooth(30, 38, x) * smooth(80, 70, x) * smooth(66, 80, z), (28, 84, 60, 140), 62, 1.6),
+    woods = ((lambda x, z: smooth(108, 126, x) * smooth(-14, -30, z), (100, 225, -145, -8), 310, 1.3), (lambda x, z: smooth(30, 38, x) * smooth(80, 70, x) * smooth(66, 80, z), (28, 84, 60, 140), 84, 1.4),
              (lambda x, z: smooth(74, 86, x) * smooth(6, -4, abs(z + 8) - 16), (72, 185, -36, 24), 58, 1.9), (lambda x, z: .5, (-150, 230, -150, 145), 78, 2.4))
     for k, (f, (x0, x1, z0, z1), want, gap) in enumerate(woods):   # grande forêt, bois du sud, clairière, puis arbres épars
         n = t = 0
-        while n < want and t < 9000:
+        while n < want and t < 20000:
             t += 1
             x, z = round(r.uniform(x0, x1), 2), round(r.uniform(z0, z1), 2)
             if r.random() > f(x, z) or not g.open(x, z, gap) or lake(x, z) < 1.15 or shore(x, z) < .96 or math.hypot(x - 114, z + 14) < 13 or sum(zone(x, z)) > .15 or g.y(x, z) < -.2:
@@ -877,7 +885,7 @@ def country(g):
             else:
                 tree(g, "pine", x, z, r.uniform(1.05, 1.75 if k == 0 else 1.4))
             g.free(x - 1.2, z - 1.2, x + 1.2, z + 1.2); n += 1
-    for lim, want in ((lambda x, z: x > 105 and z < -10, 90), (lambda x, z: True, 110)):
+    for lim, want in ((lambda x, z: any(((x - a) / c) ** 2 + ((z - b) / d) ** 2 < 1 for a, b, c, d, _ in FOGS), 150), (lambda x, z: True, 110)):
         n = 0
         while n < want:
             x, z = round(r.uniform(-150, 230), 2), round(r.uniform(-145, 145), 2)
@@ -899,6 +907,8 @@ def island():
     g = Island()
     city(g)
     g.move(-107, -12); port(g); ship(g); g.move()
+    g.free(150, -108, 172, -99)
+    towers(g); cave(g); tunnels(g)
     desert(g); ice(g); volcano(g); country(g)
     g.lights = [[round(v, 2) if isinstance(v, float) else v for v in l] for l in g.lights]
     for i in range(20):                                          # départs d'entraînement (le mode Battle Royale saute du bus)
@@ -927,8 +937,8 @@ def make():
     """Map complète, avec tout ce qu'il faut au mode Battle Royale."""
     g = island()
     d = g.out()
-    d.update(relief={"s": STEP, "nx": g.n, "nz": g.m, "wade": WADE, "h": g.hgt, "z": climates()}, roads=[[p, w, k] for p, w, k in ROADS + AVENUES], paved=PAVED, ice=ICE, water=WATER, loot=g.loot, lifts=g.lifts, boss=g.boss, names=NAMES, lm=1.5,
-             lava={"y": LAVA, "x": VOLC[0], "z": VOLC[1], "r": CRATER - .6, "flows": [[p, w] for p, w in FLOWS]}, br=1)
+    d.update(relief={"s": STEP, "nx": g.n, "nz": g.m, "wade": WADE, "h": g.hgt, "z": climates(), "under": g.under, "holes": g.holes}, roads=[[p, w, k] for p, w, k in ROADS + AVENUES], paved=PAVED, ice=ICE, water=WATER, loot=g.loot, lifts=g.lifts, boss=g.boss, names=NAMES, lm=1.5,
+             lava={"y": LAVA, "x": VOLC[0], "z": VOLC[1], "r": CRATER - .6, "flows": [[p, w] for p, w in FLOWS], "pools": g.pools}, works=g.works, rail=g.rail, watch=g.watch, fogs=FOGS, br=1)
     return d
 
 
@@ -937,10 +947,10 @@ def settle(d):
     from world import World
     w, out, moved = World(d, nav=False), [], 0
     for x, y, z, k, r in d["loot"]:
-        h = w.relief.h(x, z)
+        h = w.relief.floor(x, z, y + .3)
         if h > y - .02:
             y = h
-        if y < -.7:
+        if y < -.7 and h > -20:
             continue
         for i in range(60):                                      # petite spirale autour de l'endroit prévu
             a, c = i * 2.4, .16 * math.sqrt(i) * 1.6

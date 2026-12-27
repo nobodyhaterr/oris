@@ -58,7 +58,7 @@ export class World {
     this.buf = new Map(); this.disposables = []; this.land = []; this.cache = null; this.charts = []; this.nv = 0;
     this.sunDir = new THREE.Vector3(...this.sky.sun).normalize();
     // murs pleins seulement : sert à ne pas dessiner les soldats entièrement cachés
-    this.occ = new Physics({ hx: map.hx, hz: map.hz, boxes: [...map.boxes.filter(b => (b[9] & 3) === 3 && b[7] !== 'glass' && b[4] > .5 && Math.max(b[3], b[5]) > .7), ...map.props.filter(p => p.k === 'container' && !p.hollow).map(p => [p.x, p.y, p.z, 2.4, 2.6, 6, p.r, 'metal', '', 3])] });
+    this.occ = new Physics({ hx: map.hx, hz: map.hz, boxes: [...map.boxes.map(b => (b[9] & 3) === 3 && b[7] !== 'glass' && b[4] > .5 && Math.max(b[3], b[5]) > .7 ? b : null), ...map.props.filter(p => p.k === 'container' && !p.hollow).map(p => [p.x, p.y, p.z, 2.4, 2.6, 6, p.r, 'metal', '', 3])] });
   }
 
   static async load(renderer, id, opt, progress = () => { }) {
@@ -134,7 +134,9 @@ export class World {
     // sol : la zone jouable, puis une bordure au-delà des limites (moins de points de lumière)
     const cx = map.hx + 3, cz = map.hz + 3, gx = map.hx + 26, gz = map.hz + 26, zEnd = map.sky === 'night' ? 28 : gz, xs = [-gx, -cx, 0, cx, gx], zs = [-gz, -cz, 0, Math.min(cz, zEnd), zEnd].filter((v, i, l) => !i || v > l[i - 1]), g = this.bucket(G), k = 1 / scaleOf(G); if (map.relief) terrain.gather(this); else
     for (let i = 0; i < 4; i++) for (let j = 0; j < zs.length - 1; j++) { const x0 = xs[i], z0 = zs[j], w = xs[i + 1] - x0, d = zs[j + 1] - z0, mid = (i === 1 || i === 2) && (j === 1 || j === 2), o = [x0, 0, z0], a = [0, 0, d], e = [w, 0, 0]; this.quad(g, o, a, e, [0, 1, 0], white, k, x0, z0, this.chart(o, a, e, [0, 1, 0], d, w, mid ? D : D / 5)); }
-    for (const [x, y, z, w, h, d, r, m, t, fl] of map.boxes) if (fl & 2) this.addBox(x, y, z, w, h, d, r, this.matName(m), t);
+    // constructions destructibles : triangles de chacune repérés pour pouvoir les retirer plus tard
+    const cut = (l, one) => { const at = new Map(), end = new Map(); (map.works || []).forEach((w, k) => { const r = w[l === map.boxes ? 'b' : 'p']; if (r[1] > r[0]) { at.set(r[0], k); end.set(r[1] - 1, k); } }); let mark; l.forEach((o, i) => { if (at.has(i)) mark = new Map([...this.buf].map(([n, b]) => [n, b.l.length / 3])); one(o); if (end.has(i)) for (const [n, b] of this.buf) { const a = mark.get(n) || 0, e = b.l.length / 3; if (e > a) (b.tags ||= []).push([a, e, end.get(i)]); } }); };
+    cut(map.boxes, ([x, y, z, w, h, d, r, m, t, fl]) => { if (fl & 2) this.addBox(x, y, z, w, h, d, r, this.matName(m), t); });
     horizon.boxes(this);
     const nm = new THREE.Matrix3(), W = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), l = new THREE.Vector3(), ln = new THREE.Vector3(), lm = new THREE.Matrix3();
     const kit = new PropKit((mat, geo, local, base, tint) => {
@@ -155,7 +157,7 @@ export class World {
       const m = model(name); if (!m) return; const c = lin(tint), [sx, sy, sz] = typeof s === 'number' ? [s, s, s] : s; W.compose(v.set(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r), l.set(sx, sy, sz)).premultiply(kit.base); nm.getNormalMatrix(W);
       for (const q of m.parts) { const e = (q.mean[0] + q.mean[1] + q.mean[2]) / 3, [gr, gg, gb] = q.mean.map(v => 1 + (Math.min(4, e / v) - 1) * grey), b = this.bucket('@' + q.id), V = [], M = [], base = this.nv; b.metal = q.metal; b.alpha = q.alpha; for (let i = 0; i < q.nv; i++) { V.push(new THREE.Vector3().fromArray(q.P, i * 3).applyMatrix4(W)); M.push(new THREE.Vector3().fromArray(q.N, i * 3).applyMatrix3(nm).normalize()); } this.nv += q.nv; for (const i of q.I) { b.p.push(V[i].x, V[i].y, V[i].z); b.n.push(M[i].x, M[i].y, M[i].z); b.c.push(c.r * gr, c.g * gg, c.b * gb); b.u.push(q.U[i * 2], q.U[i * 2 + 1]); b.l.push(-1); b.q.push(0, 0); b.v.push(base + i); } }
     };
-    for (const p of map.props) kit.build(p);
+    cut(map.props, p => kit.build(p));
     this.pack();
   }
 
@@ -187,7 +189,7 @@ export class World {
       [[w / 2, 0, d / 2], [0, 0, -d], [0, h, 0], [1, 0, 0], z + 1.7, y, d, h], [[-w / 2, 0, -d / 2], [0, 0, d], [0, h, 0], [-1, 0, 0], z + 5.1, y, d, h],
       [[-w / 2, h, d / 2], [w, 0, 0], [0, 0, -d], [0, 1, 0], x, z, w, d],
     ];
-    if (y > .01) F.push([[-w / 2, 0, -d / 2], [w, 0, 0], [0, 0, d], [0, -1, 0], x, z, w, d]);
+    if (y > .01 || y < -1.2 && this.physics.relief?.void(x, z, this.physics.relief.under) && this.physics.ground(x, z, y - .05) > -20) F.push([[-w / 2, 0, -d / 2], [w, 0, 0], [0, 0, d], [0, -1, 0], x, z, w, d]);
     for (const [o, a, e, n, u0, v0, L, H] of F) {
       // sols intérieurs : béton lissé et parquet, plutôt que la matière des murs
       const f = n[1] > 0 && w * d > 5 ? { concrete: 'floor', wood: 'planks' }[m] || m : m, O = R(...o), A = D(...a), E = D(...e), N = D(...n);
@@ -212,7 +214,7 @@ export class World {
       for (const list of cells.values()) {
         const n = list.length * 3, take = (src, s) => { const a = new Float32Array(n * s); let o = 0; for (const t of list) for (let j = t * 3 * s, e = j + 3 * s; j < e; j++) a[o++] = src[j]; return a; };
         const g = weldGeometry([['position', take(b.p, 3), 3, 2048], ['normal', take(b.n, 3), 3, 256], ['uv', take(b.u, 2), 2, 4096], ['color', take(b.c, 3), 3, 512], ['lm', take(lm, 2), 2, 0], ['bake', take(bk, 4), 4, 255]], n), mesh = new THREE.Mesh(g, m); mesh.name = name;
-        mesh.userData.cast = !['glow', 'water', 'paint', this.matName(this.map.ground.m)].includes(name); mesh.receiveShadow = !glow; mesh.matrixAutoUpdate = false; this.scene.add(mesh); this.land.push(mesh); this.disposables.push(g);
+        mesh.userData.cast = !['glow', 'water', 'paint', this.matName(this.map.ground.m)].includes(name); mesh.receiveShadow = !glow; mesh.matrixAutoUpdate = false; if (b.tags) { const low = v => { let a = 0, e = list.length; while (a < e) { const m = a + e >> 1; list[m] < v ? a = m + 1 : e = m; } return a; }; const q = b.tags.map(([a, e, k]) => [k, low(a) * 3, low(e) * 3, null]).filter(r => r[2] > r[1]); if (q.length) mesh.userData.works = q; } this.scene.add(mesh); this.land.push(mesh); this.disposables.push(g);
       }
       progress(++i / this.buf.size); await wait();
     }
@@ -236,7 +238,8 @@ export class World {
 
   // Lumière ambiante à un endroit, pour les personnages et l'arme en main (interpolée dans le volume de sondes).
   probe(x, y, z, out) {
-    const L = this.L; if (!L || y > L.vol0[1] + L.vol0[4] * (L.vol0[7] - 1) + 3) { out.fill(0); out[0] = out[1] = out[2] = this.sky.open * .7; out[3] = out[7] = 1; return out; }
+    const L = this.L; if (this.physics.relief?.below(x, y, z) && (y < -.6 || !L)) { const k = this.sky.open; out.fill(0); out[0] = k * .30; out[1] = k * .25; out[2] = k * .19; out[4] = k * .12; out[5] = k * .10; out[6] = k * .07; out[3] = .3; return out; }
+    if (!L || y > L.vol0[1] + L.vol0[4] * (L.vol0[7] - 1) + 3) { out.fill(0); out[0] = out[1] = out[2] = this.sky.open * .7; out[3] = out[7] = 1; return out; }
     const [x0, y0, z0, dx, dy, dz, nx, ny, nz] = L.vol0, f = (v, n) => { v = Math.max(0, Math.min(n - 1.001, v)); return [v | 0, v - (v | 0)]; }, [i, u] = f((x - x0) / dx, nx), [j, v] = f((y - y0) / dy, ny), [k, w] = f((z - z0) / dz, nz), q = L.vol, s = this.acc ||= new Float32Array(14); s.fill(0); let tot = 0;
     for (let c = 0; c < 8; c++) { const a = c & 1, b = c >> 1 & 1, e = c >> 2, o = ((k + e) * ny + j + b) * nx * 14 + (i + a) * 14, g = (a ? u : 1 - u) * (b ? v : 1 - v) * (e ? w : 1 - w) * (.002 + q[o + 12] / 255); tot += g; for (let n = 0; n < 3; n++) { const m = (q[o + n] / 255) ** 2 * L.vk; s[n] += m * g; for (let d = 1; d < 4; d++) s[d * 3 + n] += (q[o + d * 3 + n] / 127.5 - 1) * 2 * m * g; } s[13] += q[o + 13] / 255 * g; }
     for (let d = 0; d < 4; d++) for (let n = 0; n < 3; n++) out[d * 4 + n] = s[d * 3 + n] / tot; const lift = this.U.uLift.value; for (let n = 0; n < 3; n++) { out[n] = Math.max(out[n], this.U.uFloor.value); out[n] += lift * Math.exp(-out[n] / lift); }

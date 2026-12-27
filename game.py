@@ -124,6 +124,7 @@ class Player:
         self.x = self.y = self.z = self.yaw = self.pitch = 0.0
         self.fl, self.cur, self.hp, self.alive = 0, "m4", 100, False
         self.hist = []
+        self.car = None                       # place dans le train : (voiture, avance, écart)
         self.moved = 0
         self.dance = None            # (nom, début, x, z)
         self.boost = 1               # qualité de l'arme (Battle Royale)
@@ -428,7 +429,7 @@ class Room:
                 else:
                     for a in range(3):
                         p[a] += v[a] * dt
-            p[1] = max((self.world.relief.h(p[0], p[2]) if self.world.relief else 0) + .06, p[1])
+            p[1] = max((self.world.relief.floor(p[0], p[2], p[1] + .3) if self.world.relief else 0) + .06, p[1])
             if now() >= g["at"]:
                 del self.nades[i]
                 if g["k"] == "frag":
@@ -616,7 +617,7 @@ class Room:
             if not v or not v.alive or v.team == p.team:
                 continue
             q = [num(c, -300, 300) for c in h[2:5]]
-            near = any(math.hypot(q[0] - a[1], q[2] - a[3]) < 1.5 and -1 < q[1] - a[2] < v.tall for a in v.hist)
+            near = any(math.hypot(q[0] - a[1], q[2] - a[3]) < (2.6 if v.car else 1.5) and -1 < q[1] - a[2] < v.tall for a in (v.car and [(0, v.x, v.y, v.z)] or v.hist))
             if not near or not self.world.clear(o, q, .45):
                 continue
             if w == "knife" and math.dist(o, q) > 3.2:

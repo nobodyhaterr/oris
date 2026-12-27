@@ -7,6 +7,7 @@ import random
 from bots import CROUCH, LEVELS, SPRINT, Brain, wrap
 from game import AIR, MAX_PLAYERS, WEAPONS, Player, Room, Socket, now, num
 from engins import BLAST, JET, Car, Gear
+from sites import Sites
 from voltar import BOSS, Voltar
 
 WAIT = int(os.environ.get("ORIS_WAIT", 16))                             # secondes sur la place avant le décollage
@@ -54,6 +55,17 @@ class Hunter(Brain):
         self.spot, self.busy, self.done, self.drop, self.first = None, 0, set(), None, 0
         self.heal_at, self.lead = 0, None
         self.mean = random.random() < .12                   # frappe au couteau sans avoir été attaqué
+
+    def go(self, node):
+        """Comme les autres bots, mais s'arrête avant un pont coupé ou un étage effondré."""
+        if not super().go(node):
+            return False
+        for i in self.room.down:
+            a, b, c, d, e, f = self.room.data["works"][i]["v"]
+            k = next((k for k, (x, y, z) in enumerate(self.path) if a < x < d and c < z < f and y < e + 1 and abs(self.world.ground(x, z, y + .5) - y) > .9), None)
+            if k is not None:
+                self.path = self.path[:k]
+        return bool(self.path)
 
     # ---- saut ------------------------------------------------------------
     def plan(self):
@@ -337,7 +349,7 @@ class Hunter(Brain):
                 self.room.damage(q, me, random.uniform(13, 28) * me.boost, me.cur, random.random() < self.lv["head"])
 
 
-class Royale(Gear, Room):
+class Royale(Sites, Gear, Room):
     BRAIN = Hunter
 
     def __init__(self, name, map, mode, bots, diff, minutes, squad=1):
@@ -357,6 +369,8 @@ class Royale(Gear, Room):
         self.shots, self.shot_n, self.hot, self.tn = {}, 0, [], 0
         self.hash, self.hash_at, self.views, self.count = {}, 0, [], [0, 0]
         self.boss = None
+        self.t_now = t
+        self.sites_reset(t)
         self.gear_reset()
         for p in self.players.values():
             self.fresh(p)
@@ -376,7 +390,7 @@ class Royale(Gear, Room):
         o = super().full()
         o["squad"] = self.squad
         o["b"] = {"ph": self.phase, "left": self.at - t, "loot": [pack(i) for i in self.items.values()], "open": sorted(self.opened), "al": self.count,
-                  "bus": self.bus_msg(t), "zn": self.zone_msg(t), "v": self.boss and [self.boss.max, *self.boss.msg()], **self.gear_msg(t)}
+                  "bus": self.bus_msg(t), "zn": self.zone_msg(t), "v": self.boss and [self.boss.max, *self.boss.msg()], **self.gear_msg(t), **self.sites_msg(t)}
         return o
 
     def add(self, p, team=None):
@@ -443,7 +457,7 @@ class Royale(Gear, Room):
         for p in people:
             p.alive, p.hp, p.air, p.dance, p.cur, p.sel = True, 100, 1, None, "knife", -1
             p.x, p.y, p.z = self.bus["a"][0], HIGH, self.bus["a"][1]
-            p.hist, p.damaged, p.moved, p.fl, p.safe_until = [], {}, t, 0, 0
+            p.hist, p.damaged, p.moved, p.fl, p.safe_until, p.car = [], {}, t, 0, 0, None
         for p in people:
             if p.brain:
                 p.brain.spawned()
@@ -457,7 +471,7 @@ class Royale(Gear, Room):
         self.count = self.alive()
         self.began, self.began_n = t, max(2, self.count[0])
         self.next_zone(t, first=True)
-        self.cast({"t": "go", "tm": [[p.id, p.team] for p in people], "loot": [pack(i) for i in self.items.values()], "bus": self.bus_msg(t), "zn": self.zone_msg(t), "al": self.count, "v": self.boss and [self.boss.max, *self.boss.msg()], **self.gear_msg(t)})
+        self.cast({"t": "go", "tm": [[p.id, p.team] for p in people], "loot": [pack(i) for i in self.items.values()], "bus": self.bus_msg(t), "zn": self.zone_msg(t), "al": self.count, "v": self.boss and [self.boss.max, *self.boss.msg()], **self.gear_msg(t), **self.sites_msg(t)})
         self.add_l.clear()
 
     def bus_msg(self, t):
@@ -804,6 +818,8 @@ class Royale(Gear, Room):
 
     def enemies(self, p):
         s = p.brain.sight if p.brain else 400
+        if p.brain and self.mist(p.x, p.z):                  # sous-bois brumeux : on n'y voit pas loin
+            s = min(s, 30)
         return [q for q in self.players.values() if q.alive and q.team != p.team and q.air != 1 and abs(q.x - p.x) < s and abs(q.z - p.z) < s]
 
     def near(self, o, x, z, skip=None, r=240):
@@ -898,6 +914,7 @@ class Royale(Gear, Room):
             v.tick(t, dt * 2)
             if self.boss:
                 self.near({"t": "vb", "n": round(t, 3), "p": v.msg()}, v.x, v.z, None, 210)
+        self.tick_sites(t)
         self.tick_gear(t)
         self.tick_nades(dt)
         self.tick_shots(t, dt)
@@ -925,7 +942,8 @@ class Royale(Gear, Room):
         """Lave du cratère et des coulées."""
         l = self.data["lava"]
         if (math.hypot(p.x - l["x"], p.z - l["z"]) < l["r"] and p.y < l["y"] + .5 or
-                p.y < self.world.relief.h(p.x, p.z) + .3 and any(seg(p.x, p.z, a, b) < w * .8 for f, w in l["flows"] for a, b in zip(f, f[1:]))):
+                any(math.hypot(p.x - a, p.z - b) < r and -1 < p.y - y < .6 for a, y, b, r in l["pools"]) or
+                -1.8 < p.y - self.world.relief.h(p.x, p.z) < .3 and any(seg(p.x, p.z, a, b) < w * .8 for f, w in l["flows"] for a, b in zip(f, f[1:]))):
             self.damage(p, p, 9, "lava")
 
     def rehash(self):
@@ -1106,6 +1124,11 @@ class Royale(Gear, Room):
     def moved(self, p, m, t):
         """Position envoyée par le joueur : vitesses et changements d'état contrôlés."""
         x, y, z = num(m.get("x"), -self.bx, self.bx, p.x), num(m.get("y"), -30, self.by, p.y), num(m.get("z"), -self.bz, self.bz, p.z)
+        p.car = None
+        if m.get("c"):                                      # à bord du train : position donnée dans la voiture
+            q = self.aboard(p, m["c"], y, t)
+            if q:
+                (x, z), p.car = q
         gap, air = min(1.0, t - p.moved), int(num(m.get("a"), 0, 3))
         if p.ride:                                          # transporté : seul le regard et l'objet en main changent
             p.yaw, p.pitch, p.fl = num(m.get("yaw"), -1e4, 1e4), num(m.get("pitch"), -1.6, 1.6), 0
@@ -1117,7 +1140,7 @@ class Royale(Gear, Room):
         if p.jet:
             p.fuel = max(-1, p.fuel - gap * .3) if jet else min(1, p.fuel + (0 if int(num(m.get("fl"), 0, 511)) & AIR else gap * .3))
         up = 14 if self.lift(p.x, p.z, p.y) else 27 if t < p.swing else 10 if jet and p.fuel > -.4 else 7
-        if math.hypot(x - p.x, z - p.z) > (27 if p.air or t < p.swing else 14) * gap + 1.8 or y - p.y > up * gap + 2.4 or t < p.snare and math.hypot(x - p.x, z - p.z) > .6:
+        if math.hypot(x - p.x, z - p.z) > (27 if p.air or t < p.swing else 34 if self.by_train(p.x, p.z, p.y) else 14) * gap + 1.8 or y - p.y > up * gap + 2.4 or t < p.snare and math.hypot(x - p.x, z - p.z) > .6:
             p.send({"t": "tp", "x": round(p.x, 2), "y": round(p.y, 2), "z": round(p.z, 2)})
             p.moved = t
             return
