@@ -7,7 +7,7 @@ import { buildGun, gunMaterials, gunMono } from './guns.js';
 import { SKINS, skinMat, skinMaterials } from './skins.js';
 import { dancePose, AT } from './dances.js';
 
-const P = Math.PI, Q = P / 2, V3 = THREE.Vector3;
+const P = Math.PI, Q = P / 2, V3 = THREE.Vector3, st = v => (v = Math.max(0, Math.min(1, v)), v * v * (3 - 2 * v));
 export { LOOK, DEFAULT_LOOK };
 
 // nom, parent, position au repos
@@ -86,18 +86,19 @@ export class Soldier {
     L('spd', sp); L('mx', o.mx); L('mz', o.mz); L('sprint', o.sprint && sp > 3 ? 1 : 0); L('crouch', o.crouch ? 1 : 0); L('slideK', o.slide ? 1 : 0); L('air', o.air ? 1 : 0); L('reload', o.reload ? 1 : 0, Math.min(1, dt * 7)); L('lean', o.lean || 0); L('adsK', o.ads ? 1 : 0); L('flyK', o.sky === 1 ? 1 : 0, Math.min(1, dt * 6)); L('hangK', o.sky === 2 ? 1 : 0, Math.min(1, dt * 6)); this.kick *= Math.exp(-dt * 16);
     const D = this.dead ? Math.min(1, (this.dead += dt) / .75) : 0, fall = D * D * (3 - 2 * D);
     const stride = Math.min(1.5, .55 + this.spd * .16); this.phase = (this.phase + dt * this.spd / (stride * 1.35)) % 1;
-    const move = Math.min(1, this.spd / 1.2) * (1 - this.air) * (1 - fall), bob = Math.abs(Math.sin(this.phase * P * 2)) * .035 * move;
+    // marche : le bassin monte sur la jambe d'appui ; course : il s'écrase à l'appui et remonte pendant la suspension
+    const move = Math.min(1, this.spd / 1.2) * (1 - this.air) * (1 - fall), run = Math.min(1, Math.max(this.sprint, (this.spd - 3.4) / 2.2)) * (1 - this.crouch), sw = Math.abs(Math.sin(this.phase * P * 2)), bob = ((1 - sw) * .022 * (1 - run) + sw * .058 * run) * move, ph2 = this.phase * P * 2;
     const rd = fall ? null : o.ride, hipY = rd ? rd.k === 'planche' ? .8 : rd.k === 'moto' ? .74 : .62 : (.93 - this.crouch * .34 - this.slideK * .6 - bob + Math.sin(this.t * 1.7) * .004) * (1 - fall) + .13 * fall;
     const hips = b[B.hips], pitch = o.pitch * (1 - fall), lean = this.lean;
-    hips.position.set(-lean * .1, hipY, this.crouch * .06);
-    e1.set(-this.mz * .012 - this.sprint * .12 - this.crouch * .1 + this.slideK * .62, Math.atan2(this.mx, Math.abs(this.mz) + 2.5) * -.35 * move, lean * .1 - this.slideK * .1, 'YXZ'); hips.quaternion.setFromEuler(e1);
+    hips.position.set(-lean * .1 + Math.sin(ph2) * .022 * move * (1 - run * .6) * (1 - this.crouch * .5), hipY, this.crouch * .06);
+    e1.set(-this.mz * .012 - this.sprint * .2 - run * .04 - this.crouch * .1 + this.slideK * .62, Math.atan2(this.mx, Math.abs(this.mz) + 2.5) * -.35 * move + Math.cos(ph2) * (.09 + run * .05) * move, lean * .1 - this.slideK * .1 + Math.sin(ph2) * .035 * move * (1 - run), 'YXZ'); hips.quaternion.setFromEuler(e1);
     if (rd) this.seated(rd, hips, o.steer || 0);
     const F = this.flyK * (1 - fall), H = this.hangK * (1 - fall), FH = Math.max(F, H);           // chute libre, puis sous voile
     if (F > .01) hips.quaternion.multiply(q1.setFromAxisAngle(XAX, -1.32 * F)); if (H > .01) hips.quaternion.multiply(q1.setFromAxisAngle(XAX, -.16 * H));
     if (fall > 0) { a1.set(Math.sin(this.fall), 0, Math.cos(this.fall)); a2.crossVectors(YAX, a1).normalize(); q1.setFromAxisAngle(a2, fall * Q * .98); q2.setFromAxisAngle(YAX, this.twist * fall); hips.quaternion.premultiply(q2).premultiply(q1); hips.position.addScaledVector(a1, fall * .5); }
     const u = 1 - fall;
-    b[B.spine].quaternion.setFromEuler(e1.set((pitch * .3 - this.sprint * .1 - this.crouch * .16 - this.slideK * .16) * u + fall * .1, 0, lean * .14)); b[B.chest].quaternion.setFromEuler(e1.set((pitch * .35 - .04 - this.crouch * .1 - this.slideK * .14 + Math.sin(this.t * 1.7) * .01) * u, -.46 * u * (g?.pistol || g?.knife ? 0 : 1), lean * .16)); b[B.neck].quaternion.setFromEuler(e1.set(fall * .2, .4 * u * (g?.pistol || g?.knife ? 0 : 1), 0));
-    b[B.head].quaternion.setFromEuler(e1.set((pitch * .3 + this.sprint * .2 + this.crouch * .3 - this.slideK * .3 + this.mz * .01 + .02) * u + fall * .2 * this.side, (.03 - this.adsK * .02) * u + fall * .5 * this.side, -lean * .22 + this.adsK * -.1 * u));
+    b[B.spine].quaternion.setFromEuler(e1.set((pitch * .3 - this.sprint * .14 - this.crouch * .16 - this.slideK * .16) * u + fall * .1, -Math.cos(ph2) * (.05 + run * .03) * move * u, lean * .14 - Math.sin(ph2) * .02 * move * u)); b[B.chest].quaternion.setFromEuler(e1.set((pitch * .35 - .04 - this.crouch * .1 - this.slideK * .14 + Math.sin(this.t * 1.7) * .01) * u, -.46 * u * (g?.pistol || g?.knife ? 0 : 1) - Math.cos(ph2) * .04 * move * u, lean * .16)); b[B.neck].quaternion.setFromEuler(e1.set(fall * .2, .4 * u * (g?.pistol || g?.knife ? 0 : 1), 0));
+    b[B.head].quaternion.setFromEuler(e1.set((pitch * .3 + this.sprint * .3 + this.crouch * .3 - this.slideK * .3 + this.mz * .01 + .02) * u + fall * .2 * this.side, (.03 - this.adsK * .02) * u + fall * .5 * this.side, -lean * .22 + this.adsK * -.1 * u));
     if (rd) this.sit(rd, o.steer || 0, pitch);
     this.poseAt.copy(this.root.position); this.root.updateMatrixWorld(true); const inv = m1.copy(this.root.matrixWorld).invert().clone();
     const at = (n, out) => out.setFromMatrixPosition(b[n].matrixWorld).applyMatrix4(inv), qOf = n => new THREE.Quaternion().setFromRotationMatrix(b[n].matrixWorld).premultiply(this.rootQi);
@@ -106,8 +107,8 @@ export class Soldier {
     // jambes
     const hq = qOf(B.hips);
     for (let i = 0; i < 2; i++) {
-      const s = i ? -1 : 1, th = i ? B.thL : B.thR, hip = at(th, new V3()), p = (this.phase + i * .5) % 1, A = Math.min(.46, .1 + this.spd * .062) * move, dir = Math.max(.01, this.spd);
-      let f, lift = 0; if (p < .5) f = 1 - p * 4; else { const w = (p - .5) * 2; f = -Math.cos(w * P); lift = Math.sin(w * P) * (.07 + this.spd * .022) * move; }
+      const s = i ? -1 : 1, th = i ? B.thL : B.thR, hip = at(th, new V3()), p = (this.phase + i * .5) % 1, A = Math.min(.52, .12 + this.spd * .07) * move, dir = Math.max(.01, this.spd);
+      let f, lift = 0, w = 0; if (p < .5) f = 1 - p * 4; else { w = (p - .5) * 2; f = -Math.cos(Math.pow(w, 1 + run * .35) * P); lift = (Math.sin(Math.pow(w, .8 - run * .25) * P) * (.075 + this.spd * .024) + Math.sin(w * P) * run * .05) * move; }
       const foot = this.feet[i].set(s * (.1 + this.crouch * .03) + this.mx / dir * f * A, .08 + lift, -this.mz / dir * f * A + (i ? -.05 : .07) * (1 - move) * (1 + this.crouch * 2.6));
       if (this.slideK > .01) foot.lerp(a4.set(i ? -.2 : .12, i ? .09 : .13, i ? -.34 : -.86), this.slideK);
       foot.y += this.air * (i ? .26 : .12); foot.z += this.air * (i ? -.12 : .16);
@@ -115,7 +116,7 @@ export class Soldier {
       if (FH > .01) { const w = Math.sin(this.t * 2.3 + i * 2) * .03; foot.lerp(a4.set(s * (.13 + F * .16), -.72 + F * .16 + w, F * .34 - H * (.1 + i * .08)).applyQuaternion(hq).add(hip), FH); }
       if (rd) { if (rd.k === 'planche') foot.set(i ? .02 : -.02, .1, i ? -.38 : .36); else if (rd.k === 'moto') foot.set(s * .25, .13, rd.drv ? -.02 : -.12); else foot.set(s * .13, .4, -.6); }
       const pole = new V3(s * (rd ? rd.k === 'planche' ? -.9 : rd.k === 'moto' ? .45 : .1 : .12), rd ? .8 : .1, -1).applyQuaternion(fall > .5 || FH > .5 ? hq : q1.identity()), kn = this.knees[i], end = reach(hip, foot, pole, .43, .41, kn).clone();
-      aim(b[th], hip, kn, pole, hq); aim(b[th + 1], kn, end, pole, b[th].wq); q1.setFromEuler(e1.set(lift > .01 ? -.35 * lift * 5 : 0, 0, 0)); if (fall > .5 || FH > .5) q1.copy(hq); b[th + 2].quaternion.copy(q2.copy(b[th + 1].wq).invert().multiply(q1)); this.feet[i].copy(end);
+      aim(b[th], hip, kn, pole, hq); aim(b[th + 1], kn, end, pole, b[th].wq); q1.setFromEuler(e1.set((p < .5 ? .28 * (1 - st(p / .09)) - .6 * st((p - .32) / .18) : -.45 * Math.sin(w * P) * (1 - w * .6) + .25 * st((w - .78) / .22)) * move, 0, 0)); if (fall > .5 || FH > .5) q1.copy(hq); b[th + 2].quaternion.copy(q2.copy(b[th + 1].wq).invert().multiply(q1)); this.feet[i].copy(end);
     }
 
     // arme, puis mains sur l'arme
