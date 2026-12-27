@@ -107,7 +107,7 @@ const DEFS = {
     const a = layer(n, 4, 5, 141);
     return (u, v, i, o) => {
       const x = u * 4, y = v * 2, ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, r = hash(ix, iy, 9), q = hash(ix, iy, 10), bar = Math.min(fx, 1 - fx) * 1.75 < .045, slab = fy < .17, rim = fy < .20 || fy > .985;
-      const g = .30 + r * .16 + fy * .16; o.r = g * .82; o.g = g * .95; o.b = g * 1.08; o.k = .07 + a[i] * .06; o.h = (fx * (r - .5) + fy * (q - .5)) * .5;
+      const g = .50 + r * .20 + fy * .16; o.r = g * .82; o.g = g * .95; o.b = g * 1.08; o.k = .07 + a[i] * .06; o.h = (fx * (r - .5) + fy * (q - .5)) * .5;
       if (q > .86 && fy > .55) { o.r = o.g = o.b = .55; o.k = .5; }
       if (slab) { o.r = o.g = o.b = .46 - a[i] * .1; o.k = .42; o.h = .3; } if (bar || rim && !slab) { o.r = o.g = o.b = .62; o.k = .35; o.h = .45; }
     };

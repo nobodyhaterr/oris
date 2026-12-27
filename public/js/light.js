@@ -103,7 +103,7 @@ export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, s
   #ifdef SNOWY
     float sn = smoothstep( .5, .72, inverseTransformDirection( normalize( vNormal ), viewMatrix ).y * .8 + ( texture2D( uNoise, vMapUv * 1.7 ).g + texture2D( uNoise, vMapUv * .31 ).r ) * .22 );
     #ifdef ZONE
-      sn *= smoothstep( -34.0, -50.0, vZo.x ) * smoothstep( -34.0, -50.0, vZo.y );
+      sn *= smoothstep( 1.1, .88, length( ( vZo - uIce.xy ) / uIce.zw ) );
       #ifdef LEAF
         sn *= .30 + .55 * smoothstep( .35, .6, tC.g + texture2D( uNoise, vZo * .9 + vMapUv ).b * .5 );
       #endif
@@ -134,7 +134,7 @@ export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, s
   reflectedLight.indirectDiffuse = material.diffuseColor * gi; reflectedLight.indirectSpecular *= min( 1.0, dot( gi, vec3( .3333 ) ) * uOpen );`);
     if (leaf) f = f.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
     if (sun) f = f.replace('#include <lights_fragment_begin>', 'float bSun = vBk.a * texture2D( uSunMap, vLm ).r;\n' + only('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= bSun;'));
-    sh.fragmentShader = D + (zone ? 'varying vec2 vZo;\n' : '') + 'varying vec2 vLm; varying vec4 vBk; uniform sampler2D uLm, uNoise, uSunMap, uPc, uPn; uniform float uLk, uOpen, uFloor; uniform vec3 uDom; uniform vec4 uMac;\n' + f;
+    sh.fragmentShader = D + (zone ? 'varying vec2 vZo; uniform vec4 uIce;\n' : '') + 'varying vec2 vLm; varying vec4 vBk; uniform sampler2D uLm, uNoise, uSunMap, uPc, uPn; uniform float uLk, uOpen, uFloor; uniform vec3 uDom; uniform vec4 uMac;\n' + f;
   };
   mat.customProgramCacheKey = () => 'land' + D;
   return mat;

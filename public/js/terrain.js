@@ -19,7 +19,7 @@ async function stack(n, kind) {
 
 // Distances aux routes et coulées, dessinées une fois dans une image de 0,5 m par point. r : asphalte, v : terre, b : lave, a : dallage.
 function mask(map) {
-  const n = 600, k = n / (map.hx * 2), d = new Uint8Array(n * n * 4), at = v => v * k + n / 2, M = 5;
+  const n = 840, k = n / (map.hx * 2), d = new Uint8Array(n * n * 4), at = v => v * k + n / 2, M = 5;
   const put = (ch, x0, z0, x1, z1, f) => { for (let j = Math.max(0, at(z0 - M) | 0); j < Math.min(n, at(z1 + M)); j++) for (let i = Math.max(0, at(x0 - M) | 0); i < Math.min(n, at(x1 + M)); i++) { const o = (j * n + i) * 4 + ch, v = clamp(.5 - f((i + .5 - n / 2) / k, (j + .5 - n / 2) / k) / 9, 0, 1) * 255; if (v > d[o]) d[o] = v; } };
   const line = (ch, pts, w) => { for (let q = 1; q < pts.length; q++) { const [ax, az] = pts[q - 1], [bx, bz] = pts[q], dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz, h = w / 2; put(ch, Math.min(ax, bx) - h, Math.min(az, bz) - h, Math.max(ax, bx) + h, Math.max(az, bz) + h, (x, z) => { const t = clamp(((x - ax) * dx + (z - az) * dz) / l, 0, 1); return Math.hypot(x - ax - dx * t, z - az - dz * t) - h; }); } };
   for (const [p, w, t] of map.roads) line(t === 'a' ? 0 : 1, p, w); for (const [p, w] of map.lava.flows) line(2, p, w * 1.05);
@@ -107,10 +107,10 @@ export const terrain = {
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, W.U); sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvWp = position + vec3( 0.0, ${W.map.water.toFixed(2)}, 0.0 );`);
       let f = sh.fragmentShader.replace('#include <map_fragment>', `
-  vec2 p = vWp.xz, q = ( p + ${W.map.hx.toFixed(1)} ) * ${(1 / R.s).toFixed(5)}, iq = clamp( floor( q ), vec2( 0.0 ), vec2( ${R.n - 2}.0, ${R.m - 2}.0 ) ), fq = clamp( q - iq, 0.0, 1.0 ); ivec2 e = ivec2( iq );
+  vec2 p = vWp.xz, q = ( p + vec2( ${W.map.hx.toFixed(1)}, ${W.map.hz.toFixed(1)} ) ) * ${(1 / R.s).toFixed(5)}, iq = clamp( floor( q ), vec2( 0.0 ), vec2( ${R.n - 2}.0, ${R.m - 2}.0 ) ), fq = clamp( q - iq, 0.0, 1.0 ); ivec2 e = ivec2( iq );
   float deep = ${W.map.water.toFixed(2)} - mix( mix( texelFetch( uDeep, e, 0 ).r, texelFetch( uDeep, e + ivec2( 1, 0 ), 0 ).r, fq.x ), mix( texelFetch( uDeep, e + ivec2( 0, 1 ), 0 ).r, texelFetch( uDeep, e + ivec2( 1, 1 ), 0 ).r, fq.x ), fq.y );
   vec4 a1 = texture2D( uNoise, p * .021 + uTime * vec2( .0050, .0032 ) ), a2 = texture2D( uNoise, p * .083 - uTime * vec2( .0085, .0040 ) ), a3 = texture2D( uNoise, p * .33 + uTime * vec2( .013, -.017 ) );
-  float foam = smoothstep( .42 + .20 * sin( uTime * .8 + a1.r * 9.0 ), .0, deep - a3.r * .30 ) * smoothstep( .30, .62, a2.g + a3.r * .35 ); diffuseColor.rgb = mix( mix( vec3( .050, .205, .205 ), diffuseColor.rgb, smoothstep( .3, 3.2, deep ) ), vec3( .80, .84, .84 ), foam ); diffuseColor.a = max( smoothstep( -.05, 1.9, deep ) * .93 + .05, foam * .9 );`)
+  float foam = smoothstep( .42 + .20 * sin( uTime * .8 + a1.r * 9.0 ), .0, deep - a3.r * .30 ) * smoothstep( .30, .62, a2.g + a3.r * .35 ); diffuseColor.rgb = mix( mix( vec3( .050, .205, .205 ), diffuseColor.rgb, smoothstep( .3, 3.2, deep ) ), vec3( .80, .84, .84 ), foam ); diffuseColor.a = max( smoothstep( -.05, 3.5, deep ) * .95 + .05, foam * .9 );`)
         .replace('#include <normal_fragment_maps>', 'vec2 wv = ( a1.rg - .5 ) * .20 + ( a2.rg - .5 ) * .16 + ( a3.rg - .5 ) * .10; float far = 1.0 / ( 1.0 + length( vViewPosition ) * .012 ); normal = normalize( ( viewMatrix * vec4( normalize( vec3( wv.x * far, 1.0, wv.y * far ) ), 0.0 ) ).xyz );')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( .07, .7, foam );');
       sh.fragmentShader = 'varying vec3 vWp; uniform sampler2D uNoise; uniform highp sampler2D uDeep; uniform float uTime;\n' + f;
