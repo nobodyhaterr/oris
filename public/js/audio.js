@@ -37,7 +37,7 @@ export class Audio {
 
   // Quatre planches de sons. Un repère sonore au début de chacune annule le décalage propre à chaque navigateur.
   async load() {
-    const c = this.ctx, ix = await (await fetch('/snd/index.json')).json(), bank = {};
+    const c = this.ctx, ix = await (await fetch('/snd/index.json', { cache: 'no-store' })).json(), bank = {};
     await Promise.all(Object.entries(ix).map(async ([name, list]) => {
       const b = await c.decodeAudioData(await (await fetch(`/snd/${name}.mp3`)).arrayBuffer()), sr = b.sampleRate, d0 = b.getChannelData(0); let m = 0; const lim = sr * .4 | 0; while (m < lim && Math.abs(d0[m]) < .3) m++; const off = m < lim ? m / sr - .05 : 0, o = bank[name] = {};
       for (const [k, l] of Object.entries(list)) o[k] = l.map(([t, len]) => { const a = Math.max(0, Math.round((t + off) * sr)), n = Math.min(b.length - a, Math.round(len * sr)), r = c.createBuffer(b.numberOfChannels, n, sr); for (let ch = 0; ch < b.numberOfChannels; ch++) r.copyToChannel(b.getChannelData(ch).subarray(a, a + n), ch); return r; });
@@ -45,7 +45,7 @@ export class Audio {
   }
   // Joue une prise au hasard, jamais deux fois la même de suite.
   play(set, k, o = {}) {
-    const l = this.bank?.[set][k]; if (!l) return null; const c = this.ctx, L = this.last ||= {}; let i = Math.random() * l.length | 0; if (l.length > 1 && i === L[k]) i = (i + 1) % l.length; L[k] = i;
+    const l = this.bank?.[set]?.[k]; if (!l) return null; const c = this.ctx, L = this.last ||= {}; let i = Math.random() * l.length | 0; if (l.length > 1 && i === L[k]) i = (i + 1) % l.length; L[k] = i;
     const s = c.createBufferSource(); s.buffer = l[i]; s.playbackRate.value = (o.rate || 1) * rand(1 - (o.vary ?? .03), 1 + (o.vary ?? .03)); let n = s; if (o.low) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.low; n = s.connect(f); } if (o.pan) { const p = c.createStereoPanner(); p.pan.value = o.pan; n = n.connect(p); }
     n.connect(this.out(o.pos, o.g ?? 1, o.ref || 2, o.solid, o.wet ?? .2)); s.start(c.currentTime + (o.at || 0)); return s;
   }
@@ -87,7 +87,7 @@ export class Audio {
     if (far < 1) this.play('near', id, { pos, at, solid, g: E[1] * (pos ? 1.05 : .7) * Math.cos(far * 1.57), ref: 8, wet: .1, vary: .018 });
     if (far > 0) this.play('far', E[0], { pos, at, solid, g: 1.5 * E[1] * Math.sin(far * 1.57), ref: 17, wet: .3, rate: E[3] });
     // Écho : dehors il roule au loin, dedans il tape contre les murs. En rafale, chaque tir coupe l'écho du précédent.
-    if (far < .5) { const r = this.room, o = this.echo ||= {}, k = pos ? 'x' : 'me', q = o[k]; if (q && c.currentTime - q.t < .6) { q.g.gain.setTargetAtTime(0, c.currentTime + at + .01, .045); q.s.stop(c.currentTime + at + .4); } const g = c.createGain(); g.gain.value = 1; const l = this.bank.tail[(r > .5 ? 'i_' : 'o_') + E[0]], s = c.createBufferSource(); s.buffer = l[Math.random() * l.length | 0]; s.playbackRate.value = rand(.97, 1.03) * (E[3] > 1 ? 1 : E[3]); s.connect(g).connect(this.out(pos, E[2] * (pos ? .78 : r > .5 ? .58 : .66), 9, solid, .1)); s.start(c.currentTime + at); o[k] = { s, g, t: c.currentTime }; }
+    if (far < .5) { const r = this.room, o = this.echo ||= {}, k = pos ? 'x' : 'me', q = o[k]; if (q && c.currentTime - q.t < .6) { q.g.gain.setTargetAtTime(0, c.currentTime + at + .01, .045); q.s.stop(c.currentTime + at + .4); } const g = c.createGain(); g.gain.value = 1; const l = this.bank?.tail?.[(r > .5 ? 'i_' : 'o_') + E[0]]; if (!l) return; const s = c.createBufferSource(); s.buffer = l[Math.random() * l.length | 0]; s.playbackRate.value = rand(.97, 1.03) * (E[3] > 1 ? 1 : E[3]); s.connect(g).connect(this.out(pos, E[2] * (pos ? .78 : r > .5 ? .58 : .66), 9, solid, .1)); s.start(c.currentTime + at); o[k] = { s, g, t: c.currentTime }; }
   }
   // Explosion : gros souffle de près, grondement qui arrive en retard et assourdi de loin.
   boom(pos, k = 1, solid = false) {
