@@ -75,8 +75,10 @@ function connect() {
 }
 const waiting = [];
 async function message(m) {
-  if (m.t === 'hello') { app.W = { ...m.weapons, ...ITEMS }; app.maps = m.maps; app.modes = m.modes; app.urls = m.urls; app.audio.songs = m.songs || {}; app.audio.song(app.state === 'menu'); app.ui.ready(); }
+  if (m.t === 'hello') { app.me = m.id; app.W = { ...m.weapons, ...ITEMS }; app.maps = m.maps; app.modes = m.modes; app.urls = m.urls; app.audio.songs = m.songs || {}; app.audio.song(app.state === 'menu'); app.ui.ready(); }
   else if (m.t === 'rooms') app.ui.rooms(m.rooms); else if (m.t === 'err') { app.ui.toast(m.s); if (app.state === 'menu') app.input.unlock(); } else if (m.t === 'pong') app.ping = Math.round(performance.now() - m.c);
+  else if (m.t === 'inv') app.ui.invited(m); else if (m.t === 'party') { app.party = m.id ? m : null; app.ui.partyChanged(); }
+  else if (m.t === 'ann' && app.state !== 'game') app.ui.toast(m.s);
   else if (m.t === 'adm') m.off ? app.adm.off() : app.adm.set(m.ch); else if (m.t === 'joined') enter(m.room, m.you); else if (m.t === 'round') enter(m.room, app.game.you);
   else if (app.state === 'loading') waiting.push(m); else if (app.state === 'game') app.game.on(m);
 }
@@ -98,7 +100,7 @@ document.addEventListener('pointerlockchange', () => { if (app.state === 'game')
 // ---- scène du menu ---------------------------------------------------------
 const menu = app.menu = { yaw: .5, tab: 'play', gunRot: 0 };
 app.refreshMenu = () => { const S = app.S; if (menu.sol) { menu.sol.setLook(S.look); menu.sol.setGun(S.lo.p, S.lo.po, S.lo.sup, S.lo.fin, app.skinOf(S.lo.p)); } menu.gkey = null; };
-function menuOff() { app.world?.moving(app.q.dyn); menu.sol?.dispose(); menu.sol = null; if (menu.gun) { menu.gun.root.parent?.remove(menu.gun.root); menu.gun = null; menu.gkey = null; } if (menu.fill) { menu.fill.parent?.remove(menu.fill); menu.fill = null; } }
+function menuOff() { app.world?.moving(app.q.dyn); menu.sol?.dispose(); menu.sol = null; for (const q of menu.mates?.values() || []) q.sol.dispose(); menu.mates = new Map(); for (const e of document.querySelectorAll('#mates span')) e.remove(); if (menu.gun) { menu.gun.root.parent?.remove(menu.gun.root); menu.gun = null; menu.gkey = null; } if (menu.fill) { menu.fill.parent?.remove(menu.fill); menu.fill = null; } }
 function menuScene(dt, t) {
   const S = app.S, w = app.world, v = app.spot(w.map.id), wide = innerWidth > 820, cam = app.cam; if (cam.fov !== 42) { cam.fov = 42; cam.updateProjectionMatrix(); }
   if (!menu.sol || menu.w !== w) { menuOff(); menu.w = w; menu.sol = new Soldier(S.look); menu.sol.setGun(S.lo.p, S.lo.po, S.lo.sup, S.lo.fin, app.skinOf(S.lo.p)); w.scene.add(menu.sol.root); w.moving(true); menu.fill = new THREE.DirectionalLight('#fff1de', w.map.sky === 'night' ? 2.2 : .9); w.scene.add(menu.fill, menu.fill.target); }
@@ -106,6 +108,18 @@ function menuScene(dt, t) {
   menu.zoom = (menu.zoom || 0) + ((menu.tab === 'look' ? 1 : 0) - (menu.zoom || 0)) * Math.min(1, dt * 5); const z = menu.zoom, d = 3.7, x = wide ? .72 : 0, p = cam.position.clone().addScaledVector(f, d).addScaledVector(r, x); p.y = w.physics.ground(p.x, p.z, v[1]);
   if (z > .002) { cam.position.addScaledVector(f, 1.35 * z).addScaledVector(r, wide ? .26 * z : 0); cam.position.y += (p.y + 1.32 - cam.position.y) * z; cam.rotation.x += (-.02 - cam.rotation.x) * z; cam.updateMatrixWorld(); } menu.fill.position.copy(cam.position).addScaledVector(r, -2).setY(4); menu.fill.target.position.copy(p).setY(1);
   menu.sol.root.position.copy(p); menu.sol.root.rotation.y = v[3] + Math.PI + menu.yaw; menu.sol.pose(dt, { mx: 0, mz: 0, pitch: -.12 }); w.probe(p.x, 1.2, p.z, menu.sol.probe.value);
+  mates(dt, w, p, f, r, v, z);
+}
+// Amis du groupe : à côté de toi, avec leur tenue et leur arme, et leur pseudo au-dessus.
+const SPOTS = [[1.2, .7, -.35], [-1.1, .85, .4], [2.15, 1.45, -.6]];
+function mates(dt, w, p, f, r, v, z) {
+  const P = app.party, L = (P?.m || []).filter(q => q.id !== app.me), box = document.querySelector('#mates'), seen = new Set(); menu.mates ||= new Map();
+  L.slice(0, 3).forEach((q, i) => { seen.add(q.id); let o = menu.mates.get(q.id); const key = JSON.stringify([q.look, q.lo, q.sk?.[q.lo?.p]]);
+    if (!o) { o = { sol: new Soldier(q.look || {}), tag: document.createElement('span') }; w.scene.add(o.sol.root); box.append(o.tag); menu.mates.set(q.id, o); }
+    if (o.key !== key) { o.key = key; o.sol.setLook(q.look || {}); const lo = q.lo || {}; o.sol.setGun(lo.p || 'm4', lo.po || 'iron', lo.sup || 0, lo.fin || 0, q.sk?.[lo.p] || ''); }
+    const [dx, dd, yw] = SPOTS[i], at = p.clone().addScaledVector(r, dx).addScaledVector(f, dd); at.y = w.physics.ground(at.x, at.z, v[1]); o.sol.root.position.copy(at); o.sol.root.rotation.y = v[3] + Math.PI + yw; o.sol.root.visible = z < .5; o.sol.pose(dt, { mx: 0, mz: 0, pitch: -.1 }); w.probe(at.x, 1.2, at.z, o.sol.probe.value);
+    const t = at.clone().setY(at.y + 2.02).project(app.cam), lead = P.lead === q.id; o.tag.textContent = (lead ? '★ ' : '') + q.n; o.tag.className = lead ? 'chef' : ''; o.tag.hidden = z > .5 || t.z > 1; o.tag.style.transform = `translate(${((t.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - t.y) / 2 * innerHeight).toFixed(0)}px) translate(-50%, -100%)`; });
+  for (const [id, o] of menu.mates) if (!seen.has(id)) { o.sol.dispose(); o.tag.remove(); menu.mates.delete(id); }
 }
 let drag = null; canvas.addEventListener('pointerdown', e => { if (app.state === 'menu') drag = e.clientX; else if (app.state === 'game' && !app.input.locked) app.resume(); }); addEventListener('pointermove', e => { if (drag !== null) { menu.yaw += (e.clientX - drag) * .008; drag = e.clientX; } }); addEventListener('pointerup', () => { drag = null; });
 

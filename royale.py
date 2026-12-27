@@ -444,10 +444,24 @@ class Royale(Sites, Gear, Room):
         self.cast({"t": "sp", "id": p.id, "x": round(p.x, 2), "y": round(p.y, 2), "z": round(p.z, 2), "yaw": round(p.yaw, 3), "lo": p.lo})
 
     def launch(self, t):
-        ps = list(self.players.values())
-        people = [p for p in ps if p.sock] + [p for p in ps if p.brain]
-        for i, p in enumerate(people):
-            p.team = 100 + i // self.squad
+        ps, teams, seen = list(self.players.values()), [], set()
+        for p in ps:                                          # les amis d'un même groupe partent ensemble
+            g = getattr(p, "party", None)
+            if p.sock and g and g.id not in seen:
+                seen.add(g.id)
+                unit = [q for q in ps if q.sock and getattr(q, "party", None) is g]
+                for i in range(0, len(unit), self.squad):
+                    teams.append(unit[i:i + self.squad])
+        placed = {q.id for sq in teams for q in sq}
+        for p in [p for p in ps if p.sock and p.id not in placed] + [p for p in ps if p.brain]:
+            sq = next((q for q in teams if len(q) < self.squad), None)
+            if sq is None:
+                teams.append(sq := [])
+            sq.append(p)
+        for i, sq in enumerate(teams):
+            for p in sq:
+                p.team = 100 + i
+        people = [p for sq in teams for p in sq]
         # ligne droite au-dessus de l'île, jamais loin du centre
         a, off = random.random() * math.tau, random.uniform(-45, 45)
         ux, uz = math.cos(a), math.sin(a)

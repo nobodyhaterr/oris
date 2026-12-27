@@ -55,9 +55,21 @@ export class UI {
     else h.append(this.opts('Mode', Object.entries(a.modes || {}).filter(([v]) => v !== 'br').map(([v, n]) => ({ v, n })), c.mode, v => { c.mode = v; sv(); }));
     const d = el('details', 'plus'), s = el('summary'), say = () => { const n = br ? c.brBots : c.bots; s.textContent = `${n ? `${n} bot${n > 1 ? 's' : ''}, niveau ${DIFF[c.diff].toLowerCase()}` : 'Sans bots'}${br ? '' : `, ${c.minutes} minutes`}`; }; d.open = !!this.plus; d.ontoggle = () => { this.plus = d.open; }; say();
     d.append(s, this.opts('Niveau des bots', DIFF, c.diff, v => { c.diff = v; sv(); say(); }), this.slide('Bots', 0, br ? 60 : 15, 1, br ? c.brBots : c.bots, v => v ? String(v) : 'aucun', v => { c[br ? 'brBots' : 'bots'] = v; sv(); say(); })); if (!br) d.append(this.slide('Durée', 3, 30, 1, c.minutes, v => v + ' min', v => { c.minutes = v; sv(); say(); })); h.append(d);
-    this.start(h, c); p.append(h); this.joinable(p);
+    this.start(h, c); h.append(this.groupe()); p.append(h); this.joinable(p);
   }
-  start(h, c) { const a = this.a, go = el('button', 'go', 'Jouer'); go.onclick = () => { a.audio.start(); a.net.me(); a.input.lock(); a.net.send({ t: 'create', ...c, ...(c.mode === 'br' && { map: 'ile', bots: c.brBots }) }); }; h.append(go); }
+  // Groupe d'amis : inviter par pseudo, voir qui est là, le chef lance la partie pour tous.
+  groupe() {
+    const a = this.a, P = a.party, me = a.me, lead = !P || P.lead === me, s = el('section', 'groupe'), send = o => a.net.send(o);
+    s.append(el('h3', '', P ? `Groupe (${P.m.length}/4)` : 'Jouer avec des amis'));
+    if (P) for (const q of P.m) { const r = el('div', 'mem'), isL = q.id === P.lead; r.append(el('strong', '', q.id === me ? `${q.n} (toi)` : q.n)); if (isL) r.append(el('em', '', 'Chef')); if (q.room) r.append(el('span', '', 'en partie')); if (lead && q.id !== me) { const k = el('button', 'lite', 'Retirer'); k.onclick = () => send({ t: 'pkick', id: q.id }); r.append(k); } s.append(r); }
+    if (!P || P.m.length < 4) { const f = el('form', 'add'), i = el('input'); Object.assign(i, { placeholder: 'Pseudo de ton ami', maxLength: 16, autocomplete: 'off', spellcheck: false }); i.setAttribute('aria-label', 'Pseudo de ton ami'); const b = el('button', '', 'Inviter'); b.type = 'submit'; f.append(i, b); f.onsubmit = e => { e.preventDefault(); if (i.value.trim()) { a.net.me(); send({ t: 'inv', n: i.value.trim() }); i.value = ''; } }; s.append(f); }
+    if (!P) s.append(el('p', 'mute', 'Ton ami ouvre le jeu, choisit son pseudo, et tu l’invites ici. Vous lancez ensuite la partie ensemble, dans la même équipe.'));
+    else { if (!lead) { const L = P.m.find(q => q.id === P.lead); s.append(el('p', 'attente', `${L?.n || 'Le chef'} lance la partie pour tout le groupe.`)); if (L?.room) { const j = el('button', 'go', `Rejoindre ${L.n}`); j.onclick = () => { a.audio.start(); a.net.me(); a.input.lock(); send({ t: 'pjoin' }); }; s.append(j); } } const q = el('button', 'lite', 'Quitter le groupe'); q.onclick = () => send({ t: 'pleave' }); s.append(q); }
+    return s;
+  }
+  invited(m) { const b = $('#invite'); b.replaceChildren(); const t = el('p'); t.append(el('b', '', m.n), document.createTextNode(' t’invite dans son groupe.')); const r = el('div'), y = el('button', 'go', 'Rejoindre'), n = el('button', 'lite', 'Refuser'), close = () => { b.hidden = true; clearTimeout(this.it); }; y.onclick = () => { this.a.net.send({ t: 'acc', id: m.id }); close(); }; n.onclick = close; r.append(y, n); b.append(t, r); b.hidden = false; this.a.audio.ui?.('ok'); clearTimeout(this.it); this.it = setTimeout(close, 30000); }
+  partyChanged() { if (this.a.state === 'menu' && this.a.menu.tab === 'play') { const p = $('#panel'), y = p.scrollTop; this.panel('play', p); p.scrollTop = y; } }
+  start(h, c) { const a = this.a; if (a.party && a.party.lead !== a.me) return; const go = el('button', 'go', a.party ? 'Jouer avec le groupe' : 'Jouer'); go.onclick = () => { a.audio.start(); a.net.me(); a.input.lock(); a.net.send({ t: 'create', ...c, ...(c.mode === 'br' && { map: 'ile', bots: c.brBots }) }); }; h.append(go); }
   joinable(p) {
     const r = el('section'); r.append(el('h3', '', 'Parties ouvertes'), this.rl = el('div', 'rooms')); p.append(r); this.rooms(this.last || []);
   }

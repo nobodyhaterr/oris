@@ -21,6 +21,7 @@ import urllib.request
 import webbrowser
 
 import admin
+import party
 from game import MAPS, MAP_TAG, MAX_PLAYERS, MODES, OPEN, PUBLIC, ROOT, TICK, WEAPONS, Player, Room, Socket, clean, now, num
 from royale import Royale
 
@@ -29,6 +30,17 @@ from royale import Royale
 # ==========================================================================
 ROOMS = {}
 LOBBY = set()
+
+
+def bring(r, p):
+    """Les amis du chef restés au menu le suivent dans sa partie, dans son équipe."""
+    for m in party.followers(p):
+        if sum(1 for q in r.players.values() if q.sock) >= getattr(r, "cap", MAX_PLAYERS):
+            m.send({"t": "err", "s": f"La partie de {p.name} est complète."})
+            continue
+        LOBBY.discard(m)
+        r.add(m, p.team if r.mode in ("tdm", "dom") else None)
+    party.update(p)
 
 
 def rooms_msg():
@@ -79,6 +91,7 @@ async def play(sock, port):
                "songs": songs(), "urls": [f"http://{i}:{port}" for i in lan_ips()]})
     sock.send(rooms_msg())
     LOBBY.add(p)
+    party.online(p)
     budget, at = 240.0, now()
     try:
         while (raw := await sock.recv()) is not None:
@@ -106,29 +119,52 @@ async def play(sock, port):
                 p.set_card(m.get("sk"), m.get("cd"))
                 if p.room:
                     p.room.cast({"t": "pi", "p": p.info()})
+                party.update(p)
+            elif k == "inv":
+                sock.send({"t": "ann", "s": party.invite(p, clean(m.get("n", ""), 16))})
+            elif k == "acc":
+                e = party.accept(p, m.get("id"))
+                if e:
+                    sock.send({"t": "err", "s": e})
+            elif k == "pleave":
+                party.leave(p)
+            elif k == "pkick":
+                party.kick(p, m.get("id"))
+            elif k == "pjoin" and not p.room and p.party and p.party.lead.room:      # rejoindre le chef déjà en partie
+                q = p.party.lead
+                r = q.room
+                if r.id in ROOMS and sum(1 for x in r.players.values() if x.sock) < getattr(r, "cap", MAX_PLAYERS):
+                    LOBBY.discard(p)
+                    r.add(p, q.team if r.mode in ("tdm", "dom") else None)
+                    party.update(p)
+                else:
+                    sock.send({"t": "err", "s": "La partie de ton ami est complète."})
             elif k == "create" and not p.room and len(ROOMS) < 12:
                 mode = m.get("mode") if m.get("mode") in MODES else "tdm"
                 name, diff = clean(m.get("name", ""), 28) or f"Partie de {p.name}", int(num(m.get("diff"), 0, 2))
                 if mode == "br":
                     r = Royale(name, "ile", mode, int(num(m.get("bots"), 0, 60)), diff, 0, {2: 2, 4: 4}.get(m.get("squad"), 1))
                 else:
-                    r = Room(name, m.get("map") if m.get("map") in OPEN else "qasr", mode, int(num(m.get("bots"), 0, 15)), diff, num(m.get("minutes"), 3, 30, 10))
+                    r = Room(name, m.get("map") if m.get("map") in OPEN else "qasr", mode, int(num(m.get("bots"), 0, 15)), diff, num(m.get("minutes"), 3, 30, 10), size=int(num(m.get("size"), 0, 3)))
                 ROOMS[r.id] = r
                 LOBBY.discard(p)
                 r.add(p)
+                bring(r, p)
             elif k == "join" and not p.room:
                 r = ROOMS.get(m.get("id"))
-                if not r or sum(1 for q in r.players.values() if q.sock) >= MAX_PLAYERS:
-                    sock.send({"t": "err", "s": "Cette partie n'est plus disponible."})
+                if not r or sum(1 for q in r.players.values() if q.sock) >= getattr(r, "cap", MAX_PLAYERS):
+                    sock.send({"t": "err", "s": "Cette partie est complète." if r else "Cette partie n'est plus disponible."})
                     continue
-                if len(r.players) >= MAX_PLAYERS and r.mode != "br":
+                if len(r.players) >= getattr(r, "cap", MAX_PLAYERS) and r.mode != "br" and not getattr(r, "size", 0):
                     r.remove(next(q for q in r.players.values() if q.brain))
                 LOBBY.discard(p)
                 r.add(p)
+                bring(r, p)
             elif k == "leave" and p.room:
                 p.room.remove(p)
                 LOBBY.add(p)
                 sock.send(rooms_msg())
+                party.update(p)
             elif p.room:
                 try:
                     if k == "adm":
@@ -144,6 +180,7 @@ async def play(sock, port):
         LOBBY.discard(p)
         if p.room:
             p.room.remove(p)
+        party.offline(p)
         sock.close()
 
 
