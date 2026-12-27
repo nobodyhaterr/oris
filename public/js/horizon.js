@@ -23,7 +23,7 @@ function terrain(W, { r0, r1, na, nr, h, a, b, sa, sb, ta, tb, w }) {
 }
 
 export const horizon = {
-  names: sky => ({ desert: ['sand', 'cliff'], arctic: ['snow', 'rock'], island: ['grass', 'cliff'] })[sky] || [],
+  names: sky => ({ desert: ['sand', 'cliff'], arctic: ['snow', 'rock'], })[sky] || [],
 
   // Maisons lointaines : vraies boîtes, éclairées comme le reste.
   boxes(W) {

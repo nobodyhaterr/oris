@@ -102,6 +102,16 @@ const DEFS = {
       const dirt = smooth(.45, .95, a[i]) * .05; grey(o, (.9 - dirt - rib * .05 + b[i] * .03) * (.55 + .45 * e)); o.h = e - rib * .3; o.k = .5 + dirt;
     };
   }],
+  // façade de verre : 4 vitres et 2 étages par carreau, chaque vitre légèrement inclinée pour des reflets vivants
+  facade: [7, 6, n => {
+    const a = layer(n, 4, 5, 141);
+    return (u, v, i, o) => {
+      const x = u * 4, y = v * 2, ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, r = hash(ix, iy, 9), q = hash(ix, iy, 10), bar = Math.min(fx, 1 - fx) * 1.75 < .045, slab = fy < .17, rim = fy < .20 || fy > .985;
+      const g = .30 + r * .16 + fy * .16; o.r = g * .82; o.g = g * .95; o.b = g * 1.08; o.k = .07 + a[i] * .06; o.h = (fx * (r - .5) + fy * (q - .5)) * .5;
+      if (q > .86 && fy > .55) { o.r = o.g = o.b = .55; o.k = .5; }
+      if (slab) { o.r = o.g = o.b = .46 - a[i] * .1; o.k = .42; o.h = .3; } if (bar || rim && !slab) { o.r = o.g = o.b = .62; o.k = .35; o.h = .45; }
+    };
+  }],
   water: [7, 3, n => {
     const a = layer(n, 4, 4, 131), b = layer(n, 11, 4, 132);
     return (u, v, i, o) => { o.r = .82; o.g = .95; o.b = 1; o.h = a[i] * 2.2 + b[i] * .8; o.k = .06; };

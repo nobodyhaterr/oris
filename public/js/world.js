@@ -6,6 +6,7 @@ import { pbr, preload, scaleOf, noiseMap } from './textures.js';
 import { weldGeometry } from './quality.js';
 import { land } from './light.js';
 import { horizon } from './horizon.js';
+import { terrain } from './terrain.js';
 import { loadModels, modelNames, model } from './models.js';
 
 // Le décor ne bouge pas : son ombre est calculée une fois puis recopiée, seuls les soldats sont redessinés.
@@ -62,12 +63,12 @@ export class World {
 
   static async load(renderer, id, opt, progress = () => { }) {
     const map = await (await fetch(`/maps/${id}.json`)).json(), w = new World(renderer, map, opt); progress(.08);
-    const light = w.fetchLight(id), sky = w.makeSky(); await loadModels(modelNames(map)); w.gather(); progress(.25); await wait();
+    const light = w.fetchLight(id), sky = w.makeSky(); await Promise.all([loadModels(modelNames(map)), map.relief && terrain.load(w)]); w.gather(); progress(.25); await wait();
     await sky; progress(.4); await preload(w.names(), opt.tex, !!opt.cheap); progress(.62); await light; progress(.7);
     await w.finish(p => progress(.7 + p * .3));
     return w;
   }
-  names() { const l = new Set(this.buf.keys()); if (l.has('hull')) l.add('panel'); if (l.has('plaster')) l.add('brick'); for (const k of horizon.names(this.map.sky)) l.add(k); return l; }
+  names() { const l = new Set([...this.buf.keys()].filter(k => k[0] !== '~')); if (l.has('hull')) l.add('panel'); if (l.has('plaster')) l.add('brick'); for (const k of horizon.names(this.map.sky)) l.add(k); return l; }
 
   // Lumière précalculée (tools/bake.mjs) : image pour les surfaces planes, valeurs par sommet pour les objets, volume de sondes pour les soldats.
   async fetchLight(id) {
@@ -111,8 +112,8 @@ export class World {
 
   // Change de niveau de qualité sans recharger la map.
   async restyle(opt) {
-    this.opt = opt; await Promise.all([preload(this.used, opt.tex, !!opt.cheap), this.skyImage()]); if (this.opt !== opt || this.gone) return;
-    for (const m of this.land) { const old = m.material; m.material = this.material(m.name); const i = this.disposables.indexOf(old); if (i >= 0) this.disposables.splice(i, 1); old.dispose(); this.disposables.push(m.material); }
+    this.opt = opt; await Promise.all([preload(this.used, opt.tex, !!opt.cheap), this.skyImage(), this.map.relief && terrain.load(this)]); if (this.opt !== opt || this.gone) return; if (this.map.relief) terrain.restyle(this);
+    for (const m of this.land) if (m.name[0] !== '~') { const old = m.material; m.material = this.material(m.name); const i = this.disposables.indexOf(old); if (i >= 0) this.disposables.splice(i, 1); old.dispose(); this.disposables.push(m.material); }
     this.bakeShadow();
   }
 
@@ -131,7 +132,7 @@ export class World {
   gather() {
     const map = this.map, white = [1, 1, 1], G = this.matName(map.ground.m), D = this.dens = map.lm || LM.dens;
     // sol : la zone jouable, puis une bordure au-delà des limites (moins de points de lumière)
-    const cx = map.hx + 3, cz = map.hz + 3, gx = map.hx + 26, gz = map.hz + 26, zEnd = map.sky === 'night' ? 28 : gz, xs = [-gx, -cx, 0, cx, gx], zs = [-gz, -cz, 0, Math.min(cz, zEnd), zEnd].filter((v, i, l) => !i || v > l[i - 1]), g = this.bucket(G), k = 1 / scaleOf(G);
+    const cx = map.hx + 3, cz = map.hz + 3, gx = map.hx + 26, gz = map.hz + 26, zEnd = map.sky === 'night' ? 28 : gz, xs = [-gx, -cx, 0, cx, gx], zs = [-gz, -cz, 0, Math.min(cz, zEnd), zEnd].filter((v, i, l) => !i || v > l[i - 1]), g = this.bucket(G), k = 1 / scaleOf(G); if (map.relief) terrain.gather(this); else
     for (let i = 0; i < 4; i++) for (let j = 0; j < zs.length - 1; j++) { const x0 = xs[i], z0 = zs[j], w = xs[i + 1] - x0, d = zs[j + 1] - z0, mid = (i === 1 || i === 2) && (j === 1 || j === 2), o = [x0, 0, z0], a = [0, 0, d], e = [w, 0, 0]; this.quad(g, o, a, e, [0, 1, 0], white, k, x0, z0, this.chart(o, a, e, [0, 1, 0], d, w, mid ? D : D / 5)); }
     for (const [x, y, z, w, h, d, r, m, t, fl] of map.boxes) if (fl & 2) this.addBox(x, y, z, w, h, d, r, this.matName(m), t);
     horizon.boxes(this);
@@ -197,6 +198,7 @@ export class World {
   async finish(progress) {
     const A = this.atlas, ok = this.L && this.L.hash === A.hash, P = ok ? this.L.prop : null; let i = 0; if (this.L && !ok) { console.warn('lumière précalculée périmée : relancer tools/bake.mjs'); this.L = null; this.U.uLm.value = null; }
     if (!ok) { this.U.uSunMap.value = null; }
+    if (this.map.relief) { terrain.build(this, P); this.buf.delete('~sol'); }
     for (const [name, b] of this.buf) {
       const N = b.l.length, lm = new Float32Array(N * 2), bk = new Float32Array(N * 4), glow = name === 'glow';
       for (let j = 0; j < N; j++) {
@@ -224,11 +226,11 @@ export class World {
     if (name === 'glass') return S({ roughness: .06, metalness: .4 });
     if (name === 'water') { const t = pbr('water', tex, sun); return S({ map: t.map, normalMap: t.nr, normalScale: new THREE.Vector2(.3, .3), metalness: .1 }); }
     if (name === 'paint') return S({ roughness: .8, polygonOffset: true, polygonOffsetFactor: -2 });
-    const snow = this.map.sky === 'arctic', ms = { alphaTest: .42, alphaToCoverage: !!this.opt.samples, side: THREE.DoubleSide };
-    if (LEAF[name]) return S({ map: pbr(name, tex, sun).map, roughness: .72, ...ms }, { leaf: LEAF[name], snow });
-    if (name[0] === '@') { const t = pbr(name, tex, sun), o = this.meta[name]; return S({ map: t.map, normalMap: t.nr, roughness: 1, metalness: (o.metal || 0) * .6, ...(o.alpha ? ms : {}) }, { macro: 0, snow: snow && /boulder|rock/.test(name) }); }
+    const zone = !!this.map.relief, snow = this.map.sky === 'arctic' || zone, ms = { alphaTest: .42, alphaToCoverage: !!this.opt.samples, side: THREE.DoubleSide };
+    if (LEAF[name]) return S({ map: pbr(name, tex, sun).map, roughness: .72, ...ms }, { leaf: LEAF[name], snow: snow && (!zone || name === 'fir'), zone: zone && name === 'fir' });
+    if (name[0] === '@') { const t = pbr(name, tex, sun), o = this.meta[name]; return S({ map: t.map, normalMap: t.nr, roughness: 1, metalness: (o.metal || 0) * .6, ...(o.alpha ? ms : {}) }, { macro: 0, snow: snow && /boulder|rock/.test(name), zone: zone && /boulder|rock/.test(name) }); }
     if (name === 'hull') { const t = pbr('metal', tex, sun); return S({ map: t.map, normalMap: t.nr, normalScale: new THREE.Vector2(.5, .5), roughness: .6, metalness: .35, side: THREE.DoubleSide }); }
-    const t = pbr(name, tex, sun), metal = { metal: .5, corrugated: .35, panel: .1, wet: .05 }[name] || 0, b = name === 'plaster' && !cheap ? { ...pbr('brick', tex), k: scaleOf('plaster') / scaleOf('brick') } : null;
+    const t = pbr(name, tex, sun), metal = { facade: .62, metal: .5, corrugated: .35, panel: .1, wet: .05 }[name] || 0, b = name === 'plaster' && !cheap ? { ...pbr('brick', tex), k: scaleOf('plaster') / scaleOf('brick') } : null;
     return S({ map: t.map, normalMap: t.nr, roughness: 1, metalness: metal, side: name === 'cloth' ? THREE.DoubleSide : THREE.FrontSide }, { macro: name === 'cloth' || this.opt.plain ? 0 : scaleOf(name), amp: { panel: .22, metal: .45, corrugated: .4, snow: .3, concrete: .7, plaster: .7 }[name] || 1, rust: { corrugated: .70, metal: .73 }[name] || 0, patch: b, fine: !!rmap && name !== 'tile' });
   }
 

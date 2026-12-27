@@ -618,4 +618,5 @@ def boreale():
 
 
 def all_maps():
-    return {m.id: m.out() for m in (qasr(), terminal(), boreale())}
+    import island                                           # la grande map importe ce fichier : on la charge ici
+    return {**{m.id: m.out() for m in (qasr(), terminal(), boreale())}, "ile": island.data()}

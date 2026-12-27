@@ -29,7 +29,7 @@ C.tonemapping_fragment = `
 ${C.tonemapping_fragment}`;
 C.fog_fragment = '';
 
-const IBL = `#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && defined( STANDARD )
+export const IBL = `#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && defined( STANDARD )
   radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );
 #endif`;
 const only = (a, b) => (x => x === C.lights_fragment_begin ? (() => { throw new Error('three.js : éclairage inattendu'); })() : x)(C.lights_fragment_begin.replaceAll(a, b));
@@ -69,11 +69,11 @@ export const probe = () => ({ value: new Float32Array(16).fill(.3) });
 // Décor : lumière indirecte lue dans l'image précalculée (surfaces planes) ou par sommet (objets).
 // macro : casse la répétition. patch : l'enduit laisse voir la brique par endroits. sun : ombre du soleil précalculée.
 // leaf : feuillage (vent, lumière au travers). snow : neige déposée sur le dessus.
-export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, sun = false, leaf = 0, snow = false, rust = 0 } = {}) {
-  const D = (macro ? `#define MACRO ${amp.toFixed(2)}\n` : '') + (patch ? '#define PATCH\n' : '') + (fine ? '#define FINE\n' : '') + (sun ? '#define BAKED_SUN\n' : '') + (leaf ? '#define LEAF\n' : '') + (snow ? '#define SNOWY\n' : '') + (rust ? `#define RUST ${rust.toFixed(3)}\n` : ''), M = { value: new THREE.Vector4(macro / 11.3, macro / 3.1, macro / .47, patch ? patch.k : 1) };
+export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, sun = false, leaf = 0, snow = false, rust = 0, zone = false } = {}) {
+  const D = (macro ? `#define MACRO ${amp.toFixed(2)}\n` : '') + (patch ? '#define PATCH\n' : '') + (fine ? '#define FINE\n' : '') + (sun ? '#define BAKED_SUN\n' : '') + (leaf ? '#define LEAF\n' : '') + (snow ? '#define SNOWY\n' : '') + (zone ? '#define ZONE\n' : '') + (rust ? `#define RUST ${rust.toFixed(3)}\n` : ''), M = { value: new THREE.Vector4(macro / 11.3, macro / 3.1, macro / .47, patch ? patch.k : 1) };
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U, { uMac: M }); if (patch) Object.assign(sh.uniforms, { uPc: { value: patch.map }, uPn: { value: patch.nr } });
-    sh.vertexShader = `attribute vec2 lm; attribute vec4 bake; varying vec2 vLm; varying vec4 vBk; uniform float uBk, uTime;\n` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvLm = lm; vBk = vec4( bake.rgb * bake.rgb * uBk, bake.a );${leaf ? ` { float wk = min( 1.0, length( uv - vec2( .5, 0.0 ) ) ) * ${leaf.toFixed(3)}, wt = uTime * 1.6 + position.x * .45 + position.z * .37; transformed += vec3( sin( wt ), sin( wt * 1.7 + 1.0 ) * .5, cos( wt * 1.13 ) ) * wk + vec3( .4, 0.0, .3 ) * sin( uTime * 5.3 + position.y * 3.0 + position.x * 5.0 ) * wk * .3; }` : ''}`);
+    sh.vertexShader = `attribute vec2 lm; attribute vec4 bake; varying vec2 vLm; varying vec4 vBk; uniform float uBk, uTime;${zone ? ' varying vec2 vZo;' : ''}\n` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${zone ? 'vZo = position.xz;' : ''} vLm = lm; vBk = vec4( bake.rgb * bake.rgb * uBk, bake.a );${leaf ? ` { float wk = min( 1.0, length( uv - vec2( .5, 0.0 ) ) ) * ${leaf.toFixed(3)}, wt = uTime * 1.6 + position.x * .45 + position.z * .37; transformed += vec3( sin( wt ), sin( wt * 1.7 + 1.0 ) * .5, cos( wt * 1.13 ) ) * wk + vec3( .4, 0.0, .3 ) * sin( uTime * 5.3 + position.y * 3.0 + position.x * 5.0 ) * wk * .3; }` : ''}`);
     let f = sh.fragmentShader.replace('#include <map_fragment>', `
 #ifdef USE_MAP
   vec4 tC = texture2D( map, vMapUv );
@@ -101,7 +101,14 @@ export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, s
     #endif
   #endif
   #ifdef SNOWY
-    float sn = smoothstep( .5, .72, inverseTransformDirection( normalize( vNormal ), viewMatrix ).y * .8 + ( texture2D( uNoise, vMapUv * 1.7 ).g + texture2D( uNoise, vMapUv * .31 ).r ) * .22 ); tC.rgb = mix( tC.rgb, vec3( .80, .85, .93 ) / max( vColor.rgb, vec3( .05 ) ), sn );
+    float sn = smoothstep( .5, .72, inverseTransformDirection( normalize( vNormal ), viewMatrix ).y * .8 + ( texture2D( uNoise, vMapUv * 1.7 ).g + texture2D( uNoise, vMapUv * .31 ).r ) * .22 );
+    #ifdef ZONE
+      sn *= smoothstep( -34.0, -50.0, vZo.x ) * smoothstep( -34.0, -50.0, vZo.y );
+      #ifdef LEAF
+        sn *= .30 + .55 * smoothstep( .35, .6, tC.g + texture2D( uNoise, vZo * .9 + vMapUv ).b * .5 );
+      #endif
+    #endif
+    tC.rgb = mix( tC.rgb, vec3( .80, .85, .93 ) / max( vColor.rgb, vec3( .05 ) ), sn );
   #endif
   diffuseColor *= tC;
 #endif`).replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness;
@@ -127,7 +134,7 @@ export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, s
   reflectedLight.indirectDiffuse = material.diffuseColor * gi; reflectedLight.indirectSpecular *= min( 1.0, dot( gi, vec3( .3333 ) ) * uOpen );`);
     if (leaf) f = f.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
     if (sun) f = f.replace('#include <lights_fragment_begin>', 'float bSun = vBk.a * texture2D( uSunMap, vLm ).r;\n' + only('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= bSun;'));
-    sh.fragmentShader = D + 'varying vec2 vLm; varying vec4 vBk; uniform sampler2D uLm, uNoise, uSunMap, uPc, uPn; uniform float uLk, uOpen, uFloor; uniform vec3 uDom; uniform vec4 uMac;\n' + f;
+    sh.fragmentShader = D + (zone ? 'varying vec2 vZo;\n' : '') + 'varying vec2 vLm; varying vec4 vBk; uniform sampler2D uLm, uNoise, uSunMap, uPc, uPn; uniform float uLk, uOpen, uFloor; uniform vec3 uDom; uniform vec4 uMac;\n' + f;
   };
   mat.customProgramCacheKey = () => 'land' + D;
   return mat;

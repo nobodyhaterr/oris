@@ -33,6 +33,7 @@ SEC = [k for k, w in WEAPONS.items() if w["slot"] == 2]
 MAPS = all_maps()
 MAP_TAG = hashlib.sha1(json.dumps(MAPS, sort_keys=True).encode()).hexdigest()[:12]
 WORLDS = {k: World(m) for k, m in MAPS.items()}
+OPEN = [k for k, m in MAPS.items() if not m.get("br") or os.environ.get("ORIS_DEV")]   # L'Île reste cachée tant que son mode n'est pas prêt
 MODES = {"tdm": ("Match à mort par équipes", 60), "ffa": ("Mêlée générale", 25), "dom": ("Domination", 200)}
 TICK = 1 / 30
 MAX_PLAYERS = 16
@@ -485,7 +486,7 @@ class Room:
         if self.state != "play":
             return
         self.state, self.ends = "end", now() + 13
-        ids = list(MAPS)
+        ids = [k for k in OPEN if not MAPS[k].get("br")]
         self.next = ids[(ids.index(self.map) + 1) % len(ids)]
         board = sorted((p.info() for p in self.players.values()), key=lambda p: (-p["s"], p["d"]))
         self.cast({"t": "end", "sc": self.scores, "board": board, "next": self.next, "left": 13})
@@ -648,7 +649,7 @@ def lan_ips():
 async def play(sock, port):
     p = Player("Recrue", sock)
     sock.send({"t": "hello", "id": p.id, "weapons": WEAPONS, "modes": {k: v[0] for k, v in MODES.items()},
-               "maps": [{"id": m["id"], "name": m["name"], "desc": m["desc"]} for m in MAPS.values()],
+               "maps": [{"id": m["id"], "name": m["name"], "desc": m["desc"]} for m in (MAPS[k] for k in OPEN)],
                "urls": [f"http://{i}:{port}" for i in lan_ips()]})
     sock.send(rooms_msg())
     LOBBY.add(p)
@@ -677,7 +678,7 @@ async def play(sock, port):
                     p.room.cast({"t": "pi", "p": p.info()})
             elif k == "create" and not p.room and len(ROOMS) < 12:
                 mode = m.get("mode") if m.get("mode") in MODES else "tdm"
-                r = Room(clean(m.get("name", ""), 28) or f"Partie de {p.name}", m.get("map") if m.get("map") in MAPS else "qasr", mode,
+                r = Room(clean(m.get("name", ""), 28) or f"Partie de {p.name}", m.get("map") if m.get("map") in OPEN else "qasr", mode,
                          int(num(m.get("bots"), 0, 15)), int(num(m.get("diff"), 0, 2)), num(m.get("minutes"), 3, 30, 10))
                 ROOMS[r.id] = r
                 LOBBY.discard(p)

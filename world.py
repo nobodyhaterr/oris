@@ -69,7 +69,8 @@ class World:
             for gx in range(math.floor((x - ex - .5) / CELL), math.floor((x + ex + .5) / CELL) + 1):
                 for gz in range(math.floor((z - ez - .5) / CELL), math.floor((z + ez + .5) / CELL) + 1):
                     self.grid.setdefault((gx, gz), []).append(i)
-        self._nav()
+        if not data.get("br"):                             # la grande map a son propre réseau de chemins
+            self._nav()
 
     # ---- rayons ----------------------------------------------------------
     def ray(self, ox, oy, oz, dx, dy, dz, maxd, any_hit=False):
