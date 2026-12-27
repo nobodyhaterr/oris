@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { camo, CAMOS } from './textures.js';
-import { lit } from './world.js';
+import { lit, probe as light } from './light.js';
 import { buildGun, gunMaterials, gunMono } from './guns.js';
 import { weldGeometry } from './quality.js';
 import { dancePose, AT } from './dances.js';
@@ -112,7 +112,7 @@ function outfit(L, lod) {
   if (v < 2) {
     const t = v === 0 ? 1 : .72;
     k.rbox(B.chest, 1, gear, 0, 1.27, -.128 - .006 * t, .29, .33, .052 * t, .022); k.rbox(B.chest, 1, gear, 0, 1.28, .126 + .006 * t, .29, .34, .05 * t, .022);
-    for (const s of [-1, 1]) { k.rbox(B.chest, 1, gear, s * .118, 1.445, 0, .058, .034, .27, .014); k.rbox(B.spine, 1, gd, s * .176, 1.18, 0, .03, .13, .22, .012); if (v === 0) k.rbox(s > 0 ? B.uaR : B.uaL, 1, gear, s * .252, 1.4, 0, .034, .14, .14, .016, 0, 0, s * .12); }
+    for (const s of [-1, 1]) { k.rbox(B.chest, 1, gear, s * .118, 1.445, 0, .058, .034, .27, .014); k.rbox(B.spine, 1, gd, s * .176, 1.18, 0, .03, .13, .22, .012); if (v === 0) k.ball(s > 0 ? B.uaR : B.uaL, 1, gear, s * .222, 1.405, 0, .088, .55, 1.02, .92, 16, 12); }
     for (let y = 0; y < 5; y++) k.rbox(B.chest, 1, gd, 0, 1.14 + y * .052, -.156 * (v ? .97 : 1.03), .27, .011, .008, .003);
     for (let i = 0; i < 3; i++) { k.rbox(B.spine, 1, gear, (i - 1) * .088, 1.13, -.178, .078, .135, .042, .01); k.rbox(B.spine, 1, '#26282b', (i - 1) * .088, 1.205, -.178, .056, .035, .026, .005); k.rbox(B.spine, 1, gd, (i - 1) * .088, 1.165, -.2, .022, .07, .006, .002); }
     k.rbox(B.chest, 1, gd, .085, 1.365, -.17, .085, .06, .028, .01); k.rbox(B.chest, 1, dark, -.105, 1.33, -.172, .045, .1, .032, .008); k.cyl(B.chest, 1, dark, -.118, 1.45, -.16, .004, .003, .16);
@@ -151,11 +151,11 @@ export function prepare(look, lo) { const L = { ...DEFAULT_LOOK, ...look }; for 
 
 // Matière unique d'un soldat : le camouflage ne s'applique qu'au tissu.
 function suit(probe, cheap) {
-  const m = cheap ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .87 }); lit(m, { uProbe: probe }); const base = m.onBeforeCompile;
+  const m = cheap ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .87 }); lit(m, { uProbe: probe, cheap, grain: 'body', scale: 3 }); const base = m.onBeforeCompile;
   m.onBeforeCompile = sh => { base(sh); sh.vertexShader = 'attribute float cl; varying float vCl;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCl = cl;'); sh.fragmentShader = 'varying float vCl;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb *= mix(vec3(1.0), texture2D(map, vMapUv).rgb, vCl);'); };
-  m.customProgramCacheKey = () => 'suit'; return m;
+  m.customProgramCacheKey = () => 'suit' + !!cheap; return m;
 }
-const gunSkin = (probe, cheap) => lit(cheap ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .4, roughness: .62 }), { uProbe: probe });
+const gunSkin = (probe, cheap) => lit(cheap ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .45, roughness: .55 }), { uProbe: probe, cheap, grain: 'metal', scale: 5 });
 
 const a1 = new V3(), a2 = new V3(), a3 = new V3(), a4 = new V3(), a5 = new V3(), a6 = new V3(), m1 = new THREE.Matrix4(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler();
 const YAX = new V3(0, 1, 0), XAX = new V3(1, 0, 0);
@@ -174,7 +174,7 @@ export function reach(from, to, pole, l1, l2, elbow) {
 
 export class Soldier {
   constructor(look, { low = false, cheap = false } = {}) {
-    this.root = new THREE.Group(); this.root.userData.moving = true; this.low = low; this.q = low ? 2 : 0; this.poseAt = new V3(); this.probe = { value: new THREE.Vector4(0, 0, 0, 1) };
+    this.root = new THREE.Group(); this.root.userData.moving = true; this.low = low; this.q = low ? 2 : 0; this.poseAt = new V3(); this.probe = light();
     this.bones = BONES.map(([n]) => { const b = new THREE.Bone(); b.name = n; return b; });
     BONES.forEach(([, p, x, y, z], i) => { const b = this.bones[i]; if (p < 0) { b.position.set(x, y, z); return; } const q = BONES[p]; b.position.set(x - q[2], y - q[3], z - q[4]); this.bones[p].add(b); });
     this.mat = suit(this.probe, cheap); this.gmat = low ? gunSkin(this.probe, cheap) : null;

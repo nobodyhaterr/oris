@@ -1,7 +1,7 @@
 // Armes modelées en code. Mesures en mètres ; f = vers le canon, y = vers le haut, x = vers la droite.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lit } from './world.js';
+import { lit } from './light.js';
 import { layer } from './textures.js';
 import { weldGeometry } from './quality.js';
 
@@ -10,6 +10,12 @@ export const FINISHES = [['Noir mat', null], ['Désert', '#b49a6c'], ['Forêt', 
 export const OPTICS = { iron: ['Mire métallique', 1.25], reddot: ['Point rouge', 1.35], holo: ['Holographique', 1.35], acog: ['Lunette 4×', 3.4], scope: ['Lunette 8×', 7] };
 export const RETICLES = ['Point', 'Cercle et point', 'Croix', 'Chevron', 'T inversé'];
 export const RET_COLORS = ['#ff3b2e', '#4dff6a', '#41d7ff', '#ffd23f', '#ff5fd0'];
+
+// Arêtes biseautées : elles accrochent la lumière et s'usent en premier.
+const wear = g => { const n = g.attributes.normal, w = new Float32Array(n.count); for (let i = 0; i < n.count; i++) { const z = Math.abs(n.getZ(i)); w[i] = z > .12 && z < .97 ? 1 : 0; } g.setAttribute('wear', new THREE.BufferAttribute(w, 1)); return g; };
+function chamfer(x, y, z) {
+  const b = Math.min(.0011, Math.min(x, y, z) * .22), s = new THREE.Shape([[-x / 2, -y / 2], [x / 2, -y / 2], [x / 2, y / 2], [-x / 2, y / 2]].map(p => new THREE.Vector2(...p))), g = new THREE.ExtrudeGeometry(s, { depth: z - b * 2, bevelSize: b, bevelOffset: -b, bevelThickness: b, bevelSegments: 1 }); g.translate(0, 0, -(z / 2 - b)); return wear(g);
+}
 
 class Gun {
   constructor(lod = 0) { this.parts = {}; this.part = 'body'; this.lod = lod; }        // lod 1 et 2 : versions simplifiées pour les autres joueurs
@@ -20,10 +26,10 @@ class Gun {
     if (this.lod) { const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false }); g.translate(0, 0, -w / 2); g.rotateY(Q); g.translate(x, 0, 0); return this.add(mat, g); }
     for (const h of holes) s.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1]))));
     const b = Math.min(bevel, w * .3), g = new THREE.ExtrudeGeometry(s, { depth: w - b * 2, bevelSize: b, bevelOffset: -b, bevelThickness: b, bevelSegments: 2, curveSegments: 8 });
-    g.translate(0, 0, -(w / 2 - b)); g.rotateY(Q); g.translate(x, 0, 0);
+    wear(g); g.translate(0, 0, -(w / 2 - b)); g.rotateY(Q); g.translate(x, 0, 0);
     return this.add(mat, g);
   }
-  box(mat, f, y, x, lf, ly, lx, rf = 0) { if (this.lod && Math.max(lf, ly) < (this.lod > 1 ? .07 : .022)) return this; const g = new THREE.BoxGeometry(lx, ly, lf); g.rotateX(rf); g.translate(x, y, -f); return this.add(mat, g); }
+  box(mat, f, y, x, lf, ly, lx, rf = 0) { if (this.lod && Math.max(lf, ly) < (this.lod > 1 ? .07 : .022)) return this; const g = this.lod ? new THREE.BoxGeometry(lx, ly, lf) : chamfer(lx, ly, lf); g.rotateX(rf); g.translate(x, y, -f); return this.add(mat, g); }
   cyl(mat, f0, f1, y, r, x = 0, r2 = r, n = 18, open = false) { if (this.lod) { if (this.lod > 1 && Math.abs(f1 - f0) < .05) return this; n = this.lod > 1 ? 5 : 8; } const g = new THREE.CylinderGeometry(r, r2, Math.abs(f1 - f0), n, 1, open); g.rotateX(Q); g.translate(x, y, -(f0 + f1) / 2); return this.add(mat, g); }
   pin(mat, f, y, r, w, x = 0) { if (this.lod) return this; const g = new THREE.CylinderGeometry(r, r, w, 10); g.rotateZ(Q); g.translate(x, y, -f); return this.add(mat, g); }
   rail(f0, f1, y, w = .021) { this.box('steel', (f0 + f1) / 2, y - .003, 0, f1 - f0, .005, w * .8); const n = this.lod ? 0 : Math.round((f1 - f0) / .01); for (let i = 0; i < n; i++) this.box('steel', f0 + (i + .5) * (f1 - f0) / n, y + .0015, 0, .0055, .005, w); return this; }
@@ -122,14 +128,6 @@ const MODELS = {
   },
 };
 
-let grain;
-function rough() {
-  if (grain) return grain;
-  const n = 256, a = layer(n, 8, 5, 301), b = layer(n, 64, 2, 302), d = new Uint8Array(n * n * 4);
-  for (let i = 0; i < n * n; i++) { d[i * 4] = 255; d[i * 4 + 1] = 150 + a[i] * 70 + b[i] * 35; d[i * 4 + 2] = 255; d[i * 4 + 3] = 255; }
-  grain = new THREE.DataTexture(d, n, n); grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.repeat.set(6, 6); grain.magFilter = THREE.LinearFilter; grain.minFilter = THREE.LinearMipmapLinearFilter; grain.generateMipmaps = true; grain.needsUpdate = true;
-  return grain;
-}
 let woodTex;
 function woodMap() {
   if (woodTex) return woodTex;
@@ -141,11 +139,11 @@ function woodMap() {
 
 // Un jeu de matières par arme affichée : la lumière ambiante suit le porteur.
 export function gunMaterials(probe, finish = 0, low = false) {
-  const S = p => { const m = new THREE.MeshStandardMaterial(p); return probe ? lit(m, { uProbe: probe }) : m; }, r = low ? null : rough(), f = FINISHES[finish % FINISHES.length][1];
+  const S = (p, grain = null, scale = 5) => { const m = new THREE.MeshStandardMaterial(p); return probe ? lit(m, { uProbe: probe, grain, scale }) : m; }, f = FINISHES[finish % FINISHES.length][1];
   return {
-    steel: S({ color: '#5a5e63', metalness: .8, roughness: .62, roughnessMap: r }), dark: S({ color: '#0f1011', metalness: .3, roughness: .8 }),
-    main: S({ color: f || '#3a3d40', metalness: f ? .1 : .35, roughness: .82, roughnessMap: r }), poly: S({ color: '#26282a', metalness: .1, roughness: .85, roughnessMap: r }), mag: S({ color: f && finish !== 4 ? f : '#35383b', metalness: .4, roughness: .75, roughnessMap: r }),
-    wood: S({ color: f && finish > 1 ? f : '#ffffff', map: f && finish > 1 ? null : woodMap(), metalness: 0, roughness: .5, roughnessMap: r }), rubber: S({ color: '#121314', metalness: 0, roughness: .95 }), brass: S({ color: '#c79a45', metalness: .9, roughness: .35 }),
+    steel: S({ color: '#3b3e42', metalness: .9, roughness: .46 }, 'metal'), dark: S({ color: '#0f1011', metalness: .3, roughness: .75 }, 'poly'),
+    main: S({ color: f || '#25272a', metalness: f ? .15 : .55, roughness: f ? .66 : .52 }, 'metal'), poly: S({ color: '#1b1c1e', metalness: 0, roughness: .68 }, 'poly'), mag: S({ color: f && finish !== 4 ? f : '#232528', metalness: .4, roughness: .55 }, 'metal'),
+    wood: S({ color: f && finish > 1 ? f : '#ffffff', map: f && finish > 1 ? null : woodMap(), metalness: 0, roughness: .42 }, 'poly'), rubber: S({ color: '#121314', metalness: 0, roughness: .9 }, 'poly'), brass: S({ color: '#c79a45', metalness: .9, roughness: .3 }),
     red: S({ color: '#a32b22', roughness: .6 }), white: S({ color: '#f4f4ee', roughness: .6, emissive: '#6d6d66' }), bright: S({ color: '#c9ced2', metalness: .95, roughness: .28 }),
     lens: S({ color: '#1b2c3c', metalness: .95, roughness: .06, transparent: true, opacity: .9 }), clear: S({ color: '#a8c8d8', metalness: 0, roughness: .04, transparent: true, opacity: .1, depthWrite: false }),
   };
@@ -172,7 +170,7 @@ function geometry(id, optic, sup, lod = 0) {
     info.sight = [f + r.f * k, y + r.y * k, r.r * k, r.square]; info.eye = y + r.y * k;
   } else info.eye = info.iron;
   const out = { info, parts: {} };
-  for (const [p, mats] of Object.entries(g.parts)) { out.parts[p] = {}; for (const [m, l] of Object.entries(mats)) out.parts[p][m] = mergeGeometries(l.map(q => { const c = q.clone(); for (const a of Object.keys(c.attributes)) if (!['position', 'normal', 'uv'].includes(a)) c.deleteAttribute(a); return c; })); }
+  for (const [p, mats] of Object.entries(g.parts)) { out.parts[p] = {}; for (const [m, l] of Object.entries(mats)) out.parts[p][m] = mergeGeometries(l.map(q => { const c = q.clone(); for (const a of Object.keys(c.attributes)) if (!['position', 'normal', 'uv', 'wear'].includes(a)) c.deleteAttribute(a); if (!c.attributes.wear) c.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(c.attributes.position.count), 1)); return c; })); }
   geoCache.set(key, out);
   return out;
 }

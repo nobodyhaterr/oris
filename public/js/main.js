@@ -1,9 +1,6 @@
 // Démarrage : rendu, réseau, réglages, scène du menu et boucle principale.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Post } from './post.js';
 import { World, shadowCache } from './world.js';
 import { QUALITY, LEVELS, gpuName, pickLevel } from './quality.js';
 import { Game } from './game.js';
@@ -29,22 +26,18 @@ function load() { let s = {}; try { s = JSON.parse(localStorage.getItem('ldm')) 
 
 // ---- rendu ---------------------------------------------------------------
 const R = app.R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-R.toneMapping = THREE.ACESFilmicToneMapping; R.shadowMap.type = THREE.PCFSoftShadowMap; R.autoClear = false; R.info.autoReset = false;
+R.toneMapping = THREE.CustomToneMapping; R.shadowMap.type = THREE.PCFSoftShadowMap; R.autoClear = false; R.info.autoReset = false;
 app.gpu = gpuName(R); shadowCache(R, () => app.world); R.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id);   // du plus proche au plus loin : moins de pixels calculés pour rien
 app.vm = new ViewModel(); app.input = new Input(canvas); app.audio = new Audio(); app.audio.vol = app.S.vol; app.game = new Game(app); app.ui = new UI(app);
-let scale = 1, composer, passes, built = '';
+const post = app.post = new Post(R); let scale = 1;
 // « auto » : niveau choisi d'après la carte graphique, puis abaissé si le jeu rame.
 app.level = () => app.S.quality === 'auto' ? app.S.autoLevel || (app.S.autoLevel = pickLevel(app.gpu)) : QUALITY[app.S.quality] ? app.S.quality : 'medium';
 app.applyQuality = () => { app.lv = app.level(); app.q = QUALITY[app.lv]; R.shadowMap.enabled = app.q.shadow > 0; R.shadowMap.type = app.q.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap; scale = 1; tune.reset(); resize(); };
 // Change de niveau sans recharger la map.
-app.restyle = () => { app.applyQuality(); const w = app.world; if (!w || w.lv === app.lv) return; w.lv = app.lv; w.restyle(app.q); app.game.restyle(); if (app.state === 'menu') w.moving(true); };
+app.restyle = () => { app.applyQuality(); const w = app.world; if (!w || w.lv === app.lv) return; w.lv = app.lv; w.restyle(app.q).then(() => { if (app.state === 'menu' && w === app.world) w.moving(true); }); app.game.restyle(); };
 function resize() {
   const w = innerWidth, h = innerHeight, q = app.q, pr = Math.min(devicePixelRatio || 1, q.pr, Math.sqrt(q.px / Math.max(1, w * h))) * scale; R.setPixelRatio(pr); R.setSize(w, h, false); app.cam.aspect = w / h; app.cam.updateProjectionMatrix(); app.vm.cam.aspect = w / h; app.vm.cam.updateProjectionMatrix();
-  const s = R.getDrawingBufferSize(new THREE.Vector2()), k = `${q.samples}|${q.bloom}`; if (!q.samples) { composer?.dispose(); composer = null; built = ''; return; }
-  if (composer && built === k) { composer.setSize(s.x, s.y); return; }
-  composer?.dispose(); built = k; composer = new EffectComposer(R, new THREE.WebGLRenderTarget(s.x, s.y, { type: THREE.HalfFloatType, samples: q.samples }));
-  passes = { world: new RenderPass(new THREE.Scene(), app.cam), vm: new RenderPass(app.vm.scene, app.vm.cam), bloom: new UnrealBloomPass(new THREE.Vector2(s.x / 2, s.y / 2), .32, .55, 1), out: new OutputPass() }; const size = passes.bloom.setSize; passes.bloom.setSize = function (x, y) { size.call(this, x * q.bloom, y * q.bloom); };
-  passes.vm.clear = false; passes.vm.clearDepth = true; for (const p of Object.values(passes)) composer.addPass(p);
+  const s = R.getDrawingBufferSize(new THREE.Vector2()); if (q.samples) post.setup(s.x, s.y, q); else post.free();
 }
 
 // Résolution adaptative : vise 60 images par seconde, baisse vite, remonte prudemment.
@@ -59,7 +52,11 @@ const tune = {
   },
 };
 addEventListener('resize', resize);
-function render(scene, vm) { R.info.reset(); R.toneMappingExposure = app.world.sky.exposure; if (composer) { passes.world.scene = scene; passes.vm.enabled = vm; composer.render(); } else { R.setRenderTarget(null); R.clear(); R.render(scene, app.cam); if (vm) { R.clearDepth(); R.render(app.vm.scene, app.vm.cam); } } }
+// L'œil s'habitue : l'image s'éclaircit peu à peu à l'intérieur.
+function render(scene, vm, dt = .016) {
+  R.info.reset(); const w = app.world, o = w.sky.open, p = app.state === 'game' ? app.game.pv : null, l = p ? (p[0] + p[1] + p[2]) / 3 : o, want = Math.max(.9, Math.min(1.9, (o / (l * .88 + o * .12)) ** .38)); post.eye += (want - post.eye) * Math.min(1, dt * 1.6);
+  const ex = R.toneMappingExposure = w.sky.exposure * post.eye; if (app.q.samples) { post.render(w, app.cam, vm ? app.vm : null, ex, performance.now() / 1000); return; } R.setRenderTarget(null); R.clear(); R.render(scene, app.cam); if (vm) { R.clearDepth(); R.render(app.vm.scene, app.vm.cam); }
+}
 
 // ---- réseau --------------------------------------------------------------
 const net = app.net = { send(o) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }, me() { this.send({ t: 'me', name: app.S.name, look: app.S.look, lo: app.S.lo }); } };
@@ -114,8 +111,8 @@ function frame(n) {
 function step(n) {
   const raw = (n - last) / 1000, dt = Math.min(.05, Math.max(0, raw)); last = n; if (!app.world || app.state === 'loading' || app.state === 'boot') return; const t = n / 1000; app.world.update(t);
   const c0 = performance.now(); acc += raw; frames++; if (acc > .5) { app.fps = Math.round(frames / acc); app.ui.fps(app.fps); if (document.visibilityState === 'visible' && app.state === 'game' && app.fps > 6 && !app.fixed) tune.tick(app.fps, tune.cpu / Math.max(1, tune.n)); acc = frames = 0; tune.cpu = tune.n = 0; }
-  if (app.state === 'menu') { menuScene(dt, t); if (app.game.fx && app.game.world === app.world) app.game.fx.update(dt, t, app.cam, canvas.height); render(app.world.scene, false); }
-  else { const g = app.game; app.input.tick(dt, app.S, g); g.update(dt, app.cam); g.fx.update(dt, t, app.cam, canvas.height); app.ui.frame(g, dt); app.input.end(); render(app.world.scene, g.alive && g.state === 'play' && !g.scoped && !g.third); }
+  if (app.state === 'menu') { menuScene(dt, t); if (app.game.fx && app.game.world === app.world) app.game.fx.update(dt, t, app.cam, canvas.height); render(app.world.scene, false, dt); }
+  else { const g = app.game; app.input.tick(dt, app.S, g); g.update(dt, app.cam); g.fx.update(dt, t, app.cam, canvas.height); app.ui.frame(g, dt); app.input.end(); render(app.world.scene, g.alive && g.state === 'play' && !g.scoped && !g.third, dt); }
   tune.cpu += performance.now() - c0; tune.n++;
 }
 app.step = step; app.info = () => ({ ...R.info.render, w: canvas.width, h: canvas.height, scale, level: app.lv });

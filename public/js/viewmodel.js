@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildGun, gunMaterials, reticleTexture, FINISHES } from './guns.js';
 import { handGeometry, reach, LOOK } from './soldier.js';
 import { camo } from './textures.js';
-import { lit } from './world.js';
+import { lit, probe as light } from './light.js';
 import { flashTex } from './effects.js';
 
 const V3 = THREE.Vector3, P = Math.PI, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = v => (v = clamp(v), v * v * (3 - 2 * v)), seg = (t, a, b) => ease((t - a) / (b - a));
@@ -15,9 +15,9 @@ function sleeve(r0, r1, L) { const p = []; for (let i = 0; i <= 22; i++) { const
 export class ViewModel {
   constructor() {
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(56, 1, .008, 12); this.scene.add(this.cam);
-    this.probe = { value: new THREE.Vector4(0, 0, 0, 1) }; this.root = new THREE.Group(); this.scene.add(this.root); this.gunPos = new THREE.Group(); this.root.add(this.gunPos);
-    this.sun = new THREE.DirectionalLight('#fff', 1); this.hemi = new THREE.HemisphereLight('#fff', '#888', 1); this.scene.add(this.sun, this.sun.target, this.hemi); this.fl = new THREE.PointLight('#ffb765', 0, 2, 1.5); this.scene.add(this.fl);
-    this.cloth = lit(new THREE.MeshStandardMaterial({ roughness: .95 }), { uProbe: this.probe }); this.glove = lit(new THREE.MeshStandardMaterial({ roughness: .85, vertexColors: true }), { uProbe: this.probe });
+    this.probe = light(); this.root = new THREE.Group(); this.scene.add(this.root); this.gunPos = new THREE.Group(); this.root.add(this.gunPos);
+    this.sun = new THREE.DirectionalLight('#fff', 1); this.scene.add(this.sun, this.sun.target); this.fl = new THREE.PointLight('#ffb765', 0, 2, 1.5); this.scene.add(this.fl);
+    this.cloth = lit(new THREE.MeshStandardMaterial({ roughness: .92 }), { uProbe: this.probe, grain: 'cloth', scale: 5 }); this.glove = lit(new THREE.MeshStandardMaterial({ roughness: .74, vertexColors: true }), { uProbe: this.probe, grain: 'cloth', scale: 9 });
     this.arms = [1, -1].map(s => {
       const u = new THREE.Mesh(sleeve(.062, .05, .3), this.cloth), f = new THREE.Mesh(sleeve(.05, .034, .245), this.cloth), l = [];
       handGeometry((g, c, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const q = g.index ? g.toNonIndexed() : g.clone(); q.applyMatrix4(M.compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(E.set(rx, ry, rz)), new V3(sx, sy, sz))); for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k); q.tip = c === 'tip'; l.push(q); }, s, 'glove', 'tip');
@@ -31,7 +31,7 @@ export class ViewModel {
   }
 
   attach(world) {                                                       // reprend la lumière de la map
-    const k = world.sky; this.world = world; this.scene.environment = world.env; const n = world.map.sky === 'night' ? .6 : 1; this.scene.environmentIntensity = k.env * 1.25 * n; this.sun.color.set(k.sunCol); this.sunPow = k.sunPow; this.sun.position.copy(world.sunDir); this.hemi.color.set(k.hemi[0]); this.hemi.groundColor.set(k.hemi[1]); this.hemi.intensity = k.hemi[2] * 1.15 * n;
+    const k = world.sky; this.world = world; this.scene.environment = world.env; this.scene.environmentIntensity = 1.1; this.sun.color.set(k.sunCol); this.sunPow = k.sunPow; this.sun.position.copy(world.sunDir);
   }
   setLook(l) { this.cloth.map = camo(l.camo); this.cloth.needsUpdate = true; this.glove.color.set(LOOK.gear[l.gear % 5][1]).multiplyScalar(.62); }
 
@@ -53,7 +53,7 @@ export class ViewModel {
     const eq = 1 - ease(this.eq), R = this.reload; let r = 0, off = new V3(), rot = new V3();
     if (R) { R.t += dt; if (R.t >= R.d) this.reload = null; r = clamp(R.t / R.d); }
 
-    const pistol = I.pistol, hip = I.knife ? [.13, -.14, -.3] : pistol ? [.1, -.125, -.38] : [.112, -.158, -.315], az = pistol ? -.36 : g.id === 'ak47' ? -.115 : I.sight ? I.sight[0] - .2 : -.17; const fv = 56 - 11 * A; if (Math.abs(this.cam.fov - fv) > .05) { this.cam.fov = fv; this.cam.updateProjectionMatrix(); }
+    const pistol = I.pistol, hip = I.knife ? [.13, -.14, -.3] : pistol ? [.1, -.125, -.38] : [.104, -.150, -.245], az = pistol ? -.36 : g.id === 'ak47' ? -.115 : I.sight ? I.sight[0] - .2 : -.17; const fv = 56 - 11 * A; if (Math.abs(this.cam.fov - fv) > .05) { this.cam.fov = fv; this.cam.updateProjectionMatrix(); }
     const tilt = R ? Math.sin(clamp(r / .82) * P) ** .7 : 0, thr = this.throwT < .7 ? Math.sin(this.throwT / .7 * P) : 0, S = this.sp * h * (1 - tilt);
     off.set(hip[0] * h + bx + this.sx * .35 * h, hip[1] * h - I.eye * A + by + br + this.sy * .3 * h, hip[2] * h + az * A);
     off.y -= eq * .22 + this.land * .05 + thr * .1; off.z += this.kz * (h * .6 + .4);

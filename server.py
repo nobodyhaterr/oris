@@ -6,6 +6,7 @@ Sert les fichiers du jeu et les parties multijoueurs sur le même port.
 import asyncio
 import base64
 import ctypes
+import gzip
 import hashlib
 import json
 import math
@@ -30,6 +31,7 @@ WEAPONS = json.load(open(os.path.join(ROOT, "weapons.json"), encoding="utf-8"))
 PRIM = [k for k, w in WEAPONS.items() if w["slot"] == 1]
 SEC = [k for k, w in WEAPONS.items() if w["slot"] == 2]
 MAPS = all_maps()
+MAP_TAG = hashlib.sha1(json.dumps(MAPS, sort_keys=True).encode()).hexdigest()[:12]
 WORLDS = {k: World(m) for k, m in MAPS.items()}
 MODES = {"tdm": ("Match à mort par équipes", 60), "ffa": ("Mêlée générale", 25), "dom": ("Domination", 200)}
 TICK = 1 / 30
@@ -707,6 +709,40 @@ async def play(sock, port):
         sock.close()
 
 
+KINDS = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8", ".json": "application/json", ".webp": "image/webp", ".bin": "application/octet-stream"}
+ZIP = {}                                     # chemin -> (version, contenu compressé), calculé une seule fois
+
+
+async def static(path, hd):
+    """Réponse complète pour un fichier : version (ETag), cache du navigateur et compression."""
+    m = re.fullmatch(r"/maps/(\w+)\.json", path)
+    f = os.path.normpath(os.path.join(PUBLIC, "index.html" if path == "/" else path.lstrip("/")))
+    if m and m[1] in MAPS:
+        ext, tag, read = ".json", f"m{MAP_TAG}", lambda: json.dumps(MAPS[m[1]], separators=(",", ":")).encode()
+    elif f.startswith(PUBLIC + os.sep) and os.path.isfile(f):
+        st = os.stat(f)
+        ext, tag = os.path.splitext(f)[1], f"{st.st_mtime_ns:x}-{st.st_size:x}"
+
+        def read():
+            with open(f, "rb") as fh:
+                return fh.read()
+    else:
+        return b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 11\r\nConnection: close\r\n\r\nIntrouvable"
+    # matières, ciels et sons changent rarement : gardés une journée. Le reste est revérifié à chaque visite.
+    keep = "public, max-age=86400" if re.match(r"/(tex|sky|snd|img)/", path) else "no-cache"
+    top = f"ETag: \"{tag}\"\r\nCache-Control: {keep}\r\nVary: Accept-Encoding\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n"
+    if tag in hd.get("if-none-match", ""):
+        return f"HTTP/1.1 304 Not Modified\r\n{top}\r\n".encode()
+    kind = KINDS.get(ext) or mimetypes.guess_type(f)[0] or "application/octet-stream"
+    if ext in (".js", ".css", ".html", ".json", ".bin") and "gzip" in hd.get("accept-encoding", ""):
+        if ZIP.get(path, ("",))[0] != tag:   # hors de la boucle de jeu : la partie en cours ne saccade pas
+            ZIP[path] = (tag, await asyncio.to_thread(lambda: gzip.compress(read(), 6)))
+        body, top = ZIP[path][1], top + "Content-Encoding: gzip\r\n"
+    else:
+        body = read()
+    return f"HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {len(body)}\r\n{top}\r\n".encode() + body
+
+
 async def client(reader, writer):
     port = writer.get_extra_info("sockname")[1]
     try:
@@ -721,22 +757,11 @@ async def client(reader, writer):
                 s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             return await play(Socket(reader, writer), port)
         path = path.split("?")[0]
-        body, code, kind = b"Introuvable", "404 Not Found", "text/plain; charset=utf-8"
-        m = re.fullmatch(r"/maps/(\w+)\.json", path)
         if method != "GET":
-            code = "405 Method Not Allowed"
-        elif m and m[1] in MAPS:
-            body, code, kind = json.dumps(MAPS[m[1]]).encode(), "200 OK", "application/json"
+            out = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         else:
-            f = os.path.normpath(os.path.join(PUBLIC, "index.html" if path == "/" else path.lstrip("/")))
-            if f.startswith(PUBLIC + os.sep) and os.path.isfile(f):
-                with open(f, "rb") as fh:
-                    body = fh.read()
-                code = "200 OK"
-                kind = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8"}.get(
-                    os.path.splitext(f)[1], mimetypes.guess_type(f)[0] or "application/octet-stream")
-        writer.write(f"HTTP/1.1 {code}\r\nContent-Type: {kind}\r\nContent-Length: {len(body)}\r\nCache-Control: no-cache\r\n"
-                     f"X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n".encode() + body)
+            out = await static(path, hd)
+        writer.write(out)
         await writer.drain()
     except (asyncio.IncompleteReadError, asyncio.TimeoutError, asyncio.LimitOverrunError, ConnectionError, ValueError, OSError):
         pass

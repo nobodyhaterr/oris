@@ -1,4 +1,5 @@
-// Textures PBR générées : couleur, relief et rugosité, toutes raccordables.
+// Matières : photos libres de droits (dossier tex, voir CREDITS.md) et quelques motifs générés.
+// Chacune a une image de couleur et une image « nr » : relief x, relief y, rugosité.
 import * as THREE from 'three';
 
 const hash = (x, y, s) => {
@@ -52,12 +53,12 @@ function tex(n, data, srgb, aniso = 8) {
 
 // `flat` : pas de carte de relief, l'ombrage du relief est peint dans la couleur (bien moins cher à afficher).
 function bake(n, bump, fn, flat) {
-  const col = new Uint8Array(n * n * 4), nor = new Uint8Array(n * n * 4), rgh = new Uint8Array(n * n * 4), H = new Float32Array(n * n);
+  const col = new Uint8Array(n * n * 4), nor = new Uint8Array(n * n * 4), H = new Float32Array(n * n);
   const o = { r: 1, g: 1, b: 1, h: 0, k: .9 };
   for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
     fn(x / n, y / n, i, o);
     col[i * 4] = clamp(o.r) * 255; col[i * 4 + 1] = clamp(o.g) * 255; col[i * 4 + 2] = clamp(o.b) * 255; col[i * 4 + 3] = 255;
-    rgh[i * 4] = 255; rgh[i * 4 + 1] = clamp(o.k) * 255; rgh[i * 4 + 2] = 255; rgh[i * 4 + 3] = 255;
+    nor[i * 4 + 2] = clamp(o.k) * 255; nor[i * 4 + 3] = 255;
     H[i] = o.h;
   }
   const s = bump * n / 512;
@@ -65,10 +66,10 @@ function bake(n, bump, fn, flat) {
     const dx = (H[y * n + (x + n - 1) % n] - H[y * n + (x + 1) % n]) * s, dy = (H[((y + n - 1) % n) * n + x] - H[((y + 1) % n) * n + x]) * s;
     const l = 1 / Math.sqrt(dx * dx + dy * dy + 1);
     if (flat) { const k = clamp(1 + ((dx * .5 + dy * .5 + .7) * l - .7) * .8, .55, 1.3); for (let c = 0; c < 3; c++) col[i * 4 + c] = Math.min(255, col[i * 4 + c] * k); continue; }
-    nor[i * 4] = (dx * l * .5 + .5) * 255; nor[i * 4 + 1] = (dy * l * .5 + .5) * 255; nor[i * 4 + 2] = (l * .5 + .5) * 255; nor[i * 4 + 3] = 255;
+    nor[i * 4] = (dx * l * .5 + .5) * 255; nor[i * 4 + 1] = (dy * l * .5 + .5) * 255;
   }
   if (flat) return { map: tex(n, col, true, 2) };
-  return { map: tex(n, col, true), normalMap: tex(n, nor, false, 4), roughnessMap: tex(n, rgh, false, 2) };
+  return { map: tex(n, col, true), nr: tex(n, nor, false, 4) };
 }
 
 // Distance au joint d'un appareillage (briques, pavés, dalles).
@@ -82,54 +83,6 @@ const grey = (o, v) => { o.r = o.g = o.b = v; };
 
 // Taille d'un carreau en mètres, relief, puis peinture du pixel.
 const DEFS = {
-  plaster: [6.4, 4, n => {
-    const a = layer(n, 4, 6, 1), b = layer(n, 24, 4, 2), c = layer(n, 6, 5, 3);
-    return (u, v, i, o) => {
-      const br = cell(u, v, 16, 32, .5, .12), bare = smooth(.8, .815, c[i]);
-      const s = .84 + a[i] * .16 - smooth(.6, 1, b[i]) * .06, crack = smooth(.012, 0, Math.abs(a[i] - .5)) * smooth(.45, .6, c[i]);
-      o.r = mix(s, .62 + br.id * .16, bare) - crack * .22; o.g = mix(s * .985, .47 + br.id * .1, bare) - crack * .22; o.b = mix(s * .965, .36 + br.id * .06, bare) - crack * .22;
-      o.h = a[i] * .5 + b[i] * .35 - bare * .75 + bare * br.e * .4 - crack * .5; o.k = .93;
-    };
-  }],
-  concrete: [3.4, 3.4, n => {
-    const a = layer(n, 3, 6, 11), b = layer(n, 48, 3, 12), c = layer(n, 10, 4, 13);
-    return (u, v, i, o) => {
-      const seam = Math.min(Math.abs(u - .5), u, 1 - u, Math.abs(v - .5), v, 1 - v), e = smooth(.002, .007, seam);
-      const pit = smooth(.78, .88, b[i]), hole = Math.hypot(((u * 2) % 1) - .15, ((v * 2) % 1) - .15) < .016 ? 1 : 0;
-      grey(o, (.66 + a[i] * .24 - pit * .1 - smooth(.55, .9, c[i]) * .1) * (.72 + .28 * e) * (1 - hole * .5));
-      o.b *= .975; o.h = a[i] * .3 - pit * .4 + e * .5 - hole; o.k = .82 + b[i] * .12;
-    };
-  }],
-  asphalt: [4.5, 3, n => {
-    const a = layer(n, 2, 5, 21), b = layer(n, 128, 2, 22), c = layer(n, 6, 5, 23);
-    return (u, v, i, o) => {
-      const crack = smooth(.014, 0, Math.abs(c[i] - .5)) * smooth(.5, .62, a[i]);
-      grey(o, .29 + b[i] * .15 + a[i] * .08 - crack * .16); o.b *= 1.03;
-      o.h = b[i] * .6 - crack; o.k = .95;
-    };
-  }],
-  wet: [6, 2.4, n => {
-    const a = layer(n, 2, 5, 21), b = layer(n, 128, 2, 22), c = layer(n, 6, 5, 23);
-    return (u, v, i, o) => {
-      const p = smooth(.5, .62, a[i]), crack = smooth(.014, 0, Math.abs(c[i] - .5)) * (1 - p);
-      grey(o, (.26 + b[i] * .13 - crack * .1) * (1 - p * .45)); o.b *= 1.05;
-      o.h = (b[i] * .6 - crack) * (1 - p * .95); o.k = mix(.42 + b[i] * .2, .05, p);
-    };
-  }],
-  sand: [5, 4.5, n => {
-    const a = layer(n, 3, 5, 31), b = layer(n, 96, 2, 32), c = layer(n, 12, 3, 33);
-    return (u, v, i, o) => {
-      const w = Math.sin((v * 22 + a[i] * 5) * Math.PI * 2) * .5 + .5, s = .8 + a[i] * .14 + b[i] * .07 + w * .025, peb = smooth(.86, .9, c[i]) * smooth(.5, .8, b[i]);
-      o.r = s * .97 - peb * .2; o.g = s * .82 - peb * .15; o.b = s * .61 - peb * .06; o.h = w * .22 + a[i] * .5 + b[i] * .3 + peb * .5; o.k = .97;
-    };
-  }],
-  paving: [2.4, 6, n => {
-    const a = layer(n, 4, 5, 41), b = layer(n, 48, 3, 42);
-    return (u, v, i, o) => {
-      const c = cell(u + a[i] * .012, v + b[i] * .008, 6, 6, .5, .085), s = (.68 + c.id * .16 + b[i] * .12) * (.66 + .34 * c.e);
-      o.r = s; o.g = s * .92; o.b = s * .8; o.h = c.e * 1.1 + b[i] * .25 + c.id * .2; o.k = .88 - c.e * .1;
-    };
-  }],
   tile: [1.6, 3, n => {
     const a = layer(n, 4, 5, 51);
     return (u, v, i, o) => {
@@ -142,71 +95,44 @@ const DEFS = {
       o.r *= .55 + .45 * e; o.g *= .55 + .45 * e; o.b *= .55 + .45 * e; o.h = e + a[i] * .1; o.k = .38 + a[i] * .35;
     };
   }],
-  brick: [2, 6, n => {
-    const a = layer(n, 4, 5, 61), b = layer(n, 64, 3, 62);
-    return (u, v, i, o) => {
-      const c = cell(u, v, 8, 16, .5, .12), s = .72 + c.id * .22 + b[i] * .1 - a[i] * .1;
-      o.r = mix(.72, s, c.e); o.g = mix(.68, s * .86, c.e); o.b = mix(.62, s * .74, c.e); o.h = c.e + b[i] * .35; o.k = .93;
-    };
-  }],
-  wood: [1.6, 4, n => {
-    const a = layer(n, 8, 5, 71), b = layer(n, 4, 5, 72);
-    return (u, v, i, o) => {
-      const p = u * 8, ip = Math.floor(p), f = p - ip, id = hash(ip, 3, 9), e = smooth(.02, .06, Math.min(f, 1 - f)) * smooth(.002, .006, Math.abs(((v + id) % 1) - .5));
-      const g = Math.sin((f * 5 + b[i] * 6 + id * 9 + Math.sin(v * 6.283 + id * 20) * .5) * 6.283) * .5 + .5;
-      const s = (.82 + id * .16 + g * .07 + a[i] * .08) * (.55 + .45 * e);
-      o.r = s; o.g = s * .9; o.b = s * .78; o.h = e + g * .14 + a[i] * .1; o.k = .78 + g * .1;
-    };
-  }],
-  corrugated: [3.6, 7, n => {
-    const a = layer(n, 4, 5, 81), b = layer(n, 24, 4, 82);
-    return (u, v, i, o) => {
-      const w = Math.sin(u * Math.PI * 36), h = clamp(w * 1.5 * .5 + .5), rust = smooth(.74, .9, a[i] * .7 + b[i] * .3);
-      const s = .82 + b[i] * .1 - (1 - h) * .16;
-      o.r = mix(s, .42, rust); o.g = mix(s, .25, rust); o.b = mix(s, .15, rust); o.h = h * 1.2 + rust * .1; o.k = mix(.48, .9, rust);
-    };
-  }],
-  metal: [4.4, 2, n => {
-    const a = layer(n, 4, 6, 91), b = layer(n, 64, 3, 92);
-    return (u, v, i, o) => {
-      const rust = smooth(.76, .92, a[i]), sc = smooth(.9, 1, b[i]), s = .82 + a[i] * .1 + sc * .1;
-      o.r = mix(s, .4, rust * .8); o.g = mix(s, .24, rust * .8); o.b = mix(s, .15, rust * .8); o.h = rust * .4 + b[i] * .12; o.k = mix(.42 + b[i] * .12, .92, rust);
-    };
-  }],
   panel: [2.4, 4, n => {
     const a = layer(n, 4, 5, 95), b = layer(n, 32, 3, 96);
     return (u, v, i, o) => {
       const d = Math.min((u * 2) % 1, 1 - (u * 2) % 1) / 2, e = smooth(.004, .012, d), rib = Math.sin(v * Math.PI * 24) > .92 ? 1 : 0;
-      const dirt = smooth(.55, .95, a[i]) * .14; grey(o, (.9 - dirt - rib * .05 + b[i] * .03) * (.55 + .45 * e)); o.h = e - rib * .3; o.k = .46 + dirt * 2;
+      const dirt = smooth(.45, .95, a[i]) * .05; grey(o, (.9 - dirt - rib * .05 + b[i] * .03) * (.55 + .45 * e)); o.h = e - rib * .3; o.k = .5 + dirt;
     };
   }],
-  snow: [6, 4, n => {
-    const a = layer(n, 3, 6, 101), b = layer(n, 160, 1, 102);
-    return (u, v, i, o) => {
-      const s = .86 + a[i] * .1 + b[i] * .04; o.r = s * .965; o.g = s * .985; o.b = s * 1.03; o.h = a[i] * 1.5 + b[i] * .1; o.k = .72 - (b[i] > .93 ? .4 : 0);
-    };
-  }],
-  rock: [3.5, 8, n => {
-    const a = layer(n, 3, 6, 111), b = layer(n, 12, 5, 112);
-    return (u, v, i, o) => {
-      const st = Math.sin((v * 7 + a[i] * 2.4) * 6.283) * .5 + .5, s = .5 + b[i] * .3 + st * .08; o.r = s * .98; o.g = s * .97; o.b = s; o.h = b[i] + st * .3 + a[i]; o.k = .94;
-    };
-  }],
-  cloth: [.8, 2.4, n => {
-    const a = layer(n, 4, 5, 121);
-    return (u, v, i, o) => {
-      const w = (Math.sin(u * 6.283 * 64) * Math.sin(v * 6.283 * 64)) * .5 + .5; grey(o, .8 + a[i] * .14 + w * .07); o.h = w * .4 + a[i] * .8; o.k = .96;
-    };
+  water: [7, 3, n => {
+    const a = layer(n, 4, 4, 131), b = layer(n, 11, 4, 132);
+    return (u, v, i, o) => { o.r = .82; o.g = .95; o.b = 1; o.h = a[i] * 2.2 + b[i] * .8; o.k = .06; };
   }],
 };
+// Matières photographiées : taille réelle d'un carreau, en mètres.
+const PHOTO = {
+  plaster: 3.2, concrete: 3.4, floor: 3, asphalt: 3.6, wet: 4.8, sand: 3.4, dirt: 3.2, paving: 3, brick: 2.1, wood: 2, planks: 2.4, corrugated: 2.6, metal: 2.6, snow: 4.2, rock: 3.6, cliff: 4, cloth: .5,
+  grass: 3.4, forest: 3.6, gravel: 2.4, soil: 3, roof: 2.6, bark: 1.6, palmbark: 1.6,
+};
+// Feuillages : cartes transparentes composées de vraies feuilles (tools/foliage.py).
+const LEAVES = ['fir', 'foliage', 'frond', 'blade'];
+const photo = new Map(), loader = new THREE.TextureLoader(), key = (k, n, flat) => k + (flat ? 'f' : n > 512 ? 1 : 0);
+// Charge les images nécessaires et libère la mémoire graphique des autres.
+export async function preload(names, n, flat) {
+  const get = async (f, srgb, an) => { const t = await loader.loadAsync('/tex/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = an; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; }, want = new Set(), s = n > 512 ? '1' : '';
+  await Promise.all([...names].filter(k => PHOTO[k] || LEAVES.includes(k) || k[0] === '@').map(async k => { const id = key(k, n, flat); want.add(id); if (photo.has(id)) return; const [map, nr] = await Promise.all(LEAVES.includes(k) ? [get(`${k}.webp`, true, 4)] : k[0] === '@' ? [get(`../mdl/${k.slice(1)}_c.webp`, true, 4), flat ? null : get(`../mdl/${k.slice(1)}_n.jpg`, false, 4)] : flat ? [get(`${k}_f.webp`, true, 4)] : [get(`${k}_c${s}.webp`, true, 8), get(`${k}_n${s}.jpg`, false, 4)]); photo.set(id, { map, nr }); }));
+  for (const [id, t] of photo) if (!want.has(id)) { t.map.dispose(); t.nr?.dispose(); }
+}
+// Bruit doux partagé : casse la répétition des matières sur les grandes surfaces.
+let grain; export function noiseMap() {
+  if (grain) return grain; const n = 256, a = layer(n, 3, 6, 301), b = layer(n, 7, 5, 302), c = layer(n, 60, 2, 303), e = layer(n, 5, 6, 304), d = new Uint8Array(n * n * 4); for (let i = 0; i < n * n; i++) { d[i * 4] = a[i] * 255; d[i * 4 + 1] = b[i] * 255; d[i * 4 + 2] = c[i] * 255; d[i * 4 + 3] = e[i] * 255; } return grain = tex(n, d, false, 4);
+}
 
 const cache = new Map();
-export const scaleOf = name => (DEFS[name] || DEFS.concrete)[0];
+export const scaleOf = name => PHOTO[name] || (DEFS[name] || DEFS.panel)[0];
 export function pbr(name, n = 512, flat = false) {
-  if (n <= 512 && (name === 'plaster' || name === 'corrugated')) n *= 2;
+  if (PHOTO[name] || LEAVES.includes(name) || name[0] === '@') return photo.get(key(name, n, flat)) || { map: null, nr: null };
   const id = name + n + flat;
   if (!cache.has(id)) {
-    const [scale, bump, make] = DEFS[name] || DEFS.concrete;
+    const [scale, bump, make] = DEFS[name] || DEFS.panel;
     cache.set(id, { ...bake(n, bump, make(n), flat), scale });
   }
   return cache.get(id);

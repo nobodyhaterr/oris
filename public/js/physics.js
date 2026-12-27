@@ -2,8 +2,31 @@
 const CELL = 4;
 const key = (x, z) => (x + 512) * 1024 + (z + 512);
 
+// Terrain : grille de hauteurs (cm), chaque case coupée en deux triangles.
+class Relief {
+  constructor(d, hx, hz) {
+    this.s = d.s; this.n = d.nx; this.m = d.nz; this.hx = hx; this.hz = hz; this.low = d.wade; this.raw = Float32Array.from(d.h, v => v / 100); this.H = this.raw.map(v => Math.max(d.wade, v)); this.top = new Map(); const k = CELL / d.s;
+    for (let cz = Math.floor(-hz / CELL); cz <= Math.floor(hz / CELL); cz++) for (let cx = Math.floor(-hx / CELL); cx <= Math.floor(hx / CELL); cx++) {
+      const i0 = Math.trunc((cx * CELL + hx) / d.s), j0 = Math.trunc((cz * CELL + hz) / d.s); let t = d.wade; for (let j = Math.max(0, j0); j < Math.min(this.m, j0 + k + 2); j++) for (let i = Math.max(0, i0); i < Math.min(this.n, i0 + k + 2); i++) t = Math.max(t, this.H[j * this.n + i]); this.top.set(key(cx, cz), t);
+    }
+  }
+  h(x, z, H = this.H) {
+    const fx = (x + this.hx) / this.s, fz = (z + this.hz) / this.s, i = Math.min(this.n - 2, Math.max(0, fx | 0)), j = Math.min(this.m - 2, Math.max(0, fz | 0)), u = Math.min(1, Math.max(0, fx - i)), v = Math.min(1, Math.max(0, fz - j)), k = j * this.n + i;
+    if (u + v <= 1) { const a = H[k]; return a + (H[k + 1] - a) * u + (H[k + this.n] - a) * v; }
+    const a = H[k + this.n + 1]; return a + (H[k + this.n] - a) * (1 - u) + (H[k + 1] - a) * (1 - v);
+  }
+  // Première distance entre a et b où le rayon passe sous le terrain, sinon -1.
+  cross(ox, oy, oz, dx, dy, dz, a, b, c) {
+    if (Math.min(oy + dy * a, oy + dy * b) > (this.top.get(c) ?? this.low)) return -1;
+    const n = Math.max(1, ((b - a) / 1.5 | 0) + 1); let p = oy + dy * a - this.h(ox + dx * a, oz + dz * a), pt = a; if (p < -.02) return a;
+    for (let i = 1; i <= n; i++) { const t = a + (b - a) * i / n, q = oy + dy * t - this.h(ox + dx * t, oz + dz * t); if (q < 0) return pt + (t - pt) * Math.max(0, p) / (Math.max(0, p) - q); p = q; pt = t; }
+    return -1;
+  }
+}
+
 export class Physics {
   constructor(map) {
+    this.relief = map.relief ? new Relief(map.relief, map.hx, map.hz) : null;
     this.hx = map.hx; this.hz = map.hz;
     this.boxes = []; this.grid = new Map(); this.stamp = 0;
     for (const [x, y, z, w, h, d, r, m, , fl] of map.boxes) {
@@ -24,7 +47,7 @@ export class Physics {
   // Premier obstacle. `skipInside` ignore les boîtes qui contiennent l'origine (éclairage).
   ray(ox, oy, oz, dx, dy, dz, max, skipInside = false) {
     const H = this.hit; H.t = max; H.any = false;
-    if (dy < -1e-9) {
+    const rel = this.relief; if (dy < -1e-9 && !rel) {
       const t = -oy / dy;
       if (t > 0 && t < H.t) { H.t = t; H.nx = 0; H.ny = 1; H.nz = 0; H.m = 'ground'; H.any = true; }
     }
@@ -66,6 +89,10 @@ export class Physics {
         else if (ax === 3) { H.nx = sg * b.s; H.ny = 0; H.nz = sg * b.c; }
         else { H.nx = 0; H.ny = sg; H.nz = 0; }
       }
+      if (rel) {
+        const t = rel.cross(ox, oy, oz, dx, dy, dz, enter, Math.min(tx, tz, H.t), key(gx, gz));
+        if (t >= 0 && t < H.t) { const x = ox + dx * t, z = oz + dz * t, a = rel.h(x - .5, z) - rel.h(x + .5, z), b = rel.h(x, z - .5) - rel.h(x, z + .5), l = Math.hypot(a, 1, b); H.t = t; H.nx = a / l; H.ny = 1 / l; H.nz = b / l; H.m = 'ground'; H.any = true; return H; }
+      }
       if (tx < tz) { enter = tx; tx += tdx; gx += sx; } else { enter = tz; tz += tdz; gz += sz; }
     }
     return H;
@@ -80,7 +107,7 @@ export class Physics {
   near(x, z) { return this.grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []; }
 
   ground(x, z, maxy, pad = 0) {
-    let g = 0;
+    let g = this.relief ? this.relief.h(x, z) : 0;
     for (const b of this.near(x, z)) {
       if (b.y1 > maxy || b.y1 <= g) continue;
       const px = x - b.x, pz = z - b.z;

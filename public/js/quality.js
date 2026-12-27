@@ -1,14 +1,16 @@
 // Niveaux de qualité, choix automatique selon la carte graphique, et outils de géométrie compacte.
 import * as THREE from 'three';
 
+// plain : sans variation de matière.
 // px : nombre maximal de pixels calculés. lod : distances (m) où les soldats passent au modèle suivant.
-// cheap : matières simples. dyn : les soldats projettent leur ombre (sinon une tache douce au sol).
+// cheap : matières simples et ombre du soleil précalculée. dyn : les soldats projettent leur ombre (sinon une tache douce au sol).
+// ao : lectures pour l'occlusion de contact. rays : pas des rayons de soleil dans l'air. sharp : netteté.
 export const QUALITY = {
-  min: { n: 'Très bas', tex: 256, st: 2.1, rays: 5, shadow: 0, cheap: true, low: true, lights: 1, sky: 512, px: 6.5e5, pr: 1, samples: 0, bloom: 0, lod: [0, 14], pose: [12, 26] },
-  low: { n: 'Bas', tex: 256, st: 1.75, rays: 6, shadow: 1, cheap: true, low: true, lights: 1, sky: 512, px: 1.05e6, pr: 1, samples: 0, bloom: 0, lod: [6, 24], pose: [16, 34] },
-  medium: { n: 'Moyen', tex: 512, st: 1.3, rays: 9, shadow: 1, dyn: true, lights: 2, sky: 1024, px: 1.7e6, pr: 1, samples: 2, bloom: .5, lod: [14, 38], pose: [22, 45] },
-  high: { n: 'Élevé', tex: 512, st: 1.3, rays: 13, shadow: 2, dyn: true, soft: true, rmap: true, lights: 3, px: 3.4e6, pr: 1.25, samples: 4, bloom: 1, lod: [24, 60], pose: [45, 80] },
-  ultra: { n: 'Ultra', tex: 1024, st: 1.3, rays: 22, shadow: 2, dyn: true, soft: true, rmap: true, lights: 3, px: 9e6, pr: 2, samples: 4, bloom: 1, lod: [40, 90], pose: [60, 100] },
+  min: { n: 'Très bas', tex: 512, shadow: 0, cheap: true, plain: true, low: true, lights: 1, px: 6.5e5, pr: 1, samples: 0, lod: [0, 14], pose: [12, 26] },
+  low: { n: 'Bas', tex: 512, shadow: 0, cheap: true, low: true, lights: 1, px: 1.05e6, pr: 1, samples: 0, lod: [6, 24], pose: [16, 34] },
+  medium: { n: 'Moyen', tex: 512, shadow: 1, dyn: true, lights: 2, px: 1.7e6, pr: 1, samples: 2, ao: 6, sharp: .35, lod: [14, 38], pose: [22, 45] },
+  high: { n: 'Élevé', tex: 1024, shadow: 2, dyn: true, soft: true, rmap: true, lights: 3, px: 3.4e6, pr: 1.25, samples: 4, ao: 10, rays: 10, sharp: .4, lod: [24, 60], pose: [45, 80] },
+  ultra: { n: 'Ultra', tex: 1024, shadow: 2, dyn: true, soft: true, rmap: true, lights: 3, px: 9e6, pr: 2, samples: 4, ao: 16, rays: 18, sharp: .4, lod: [40, 90], pose: [60, 100] },
 };
 export const LEVELS = Object.keys(QUALITY);
 

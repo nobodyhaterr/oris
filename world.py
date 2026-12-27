@@ -9,9 +9,51 @@ RADIUS = .36
 INF = float("inf")
 
 
+class Relief:
+    """Terrain : grille de hauteurs (cm), chaque case coupée en deux triangles. Mêmes calculs que physics.js."""
+    def __init__(self, d, hx, hz):
+        self.s, self.n, self.m, self.hx, self.hz = d["s"], d["nx"], d["nz"], hx, hz
+        self.low = d["wade"]                                 # fond praticable : on nage au-dessus de l'eau profonde
+        self.H = [max(self.low, v / 100) for v in d["h"]]
+        self.top = {}                                        # plus haut point de chaque case de CELL mètres
+        k = int(CELL / self.s)
+        for cz in range(math.floor(-hz / CELL), math.floor(hz / CELL) + 1):
+            for cx in range(math.floor(-hx / CELL), math.floor(hx / CELL) + 1):
+                i0, j0 = int((cx * CELL + hx) / self.s), int((cz * CELL + hz) / self.s)
+                self.top[(cx, cz)] = max((self.H[j * self.n + i] for j in range(max(0, j0), min(self.m, j0 + k + 2))
+                                          for i in range(max(0, i0), min(self.n, i0 + k + 2))), default=self.low)
+
+    def h(self, x, z):
+        fx, fz = (x + self.hx) / self.s, (z + self.hz) / self.s
+        i, j = min(self.n - 2, max(0, int(fx))), min(self.m - 2, max(0, int(fz)))
+        u, v, k, H = min(1, max(0, fx - i)), min(1, max(0, fz - j)), j * self.n + i, self.H
+        if u + v <= 1:
+            a = H[k]
+            return a + (H[k + 1] - a) * u + (H[k + self.n] - a) * v
+        a = H[k + self.n + 1]
+        return a + (H[k + self.n] - a) * (1 - u) + (H[k + 1] - a) * (1 - v)
+
+    def cross(self, ox, oy, oz, dx, dy, dz, a, b, cell):
+        """Première distance entre a et b où le rayon passe sous le terrain, sinon None."""
+        if min(oy + dy * a, oy + dy * b) > self.top.get(cell, self.low):
+            return None
+        n = max(1, int((b - a) / 1.5) + 1)
+        p, pt = oy + dy * a - self.h(ox + dx * a, oz + dz * a), a
+        if p < -.02:
+            return a
+        for i in range(1, n + 1):
+            t = a + (b - a) * i / n
+            q = oy + dy * t - self.h(ox + dx * t, oz + dz * t)
+            if q < 0:
+                return pt + (t - pt) * max(0, p) / (max(0, p) - q)
+            p, pt = q, t
+        return None
+
+
 class World:
     def __init__(self, data):
         self.data = data
+        self.relief = Relief(data["relief"], data["hx"], data["hz"]) if data.get("relief") else None
         self.hx, self.hz = data["hx"], data["hz"]
         self.boxes = []          # x0..: cx, cz, y0, y1, hw, hd, cos, sin
         self.grid = {}
@@ -33,7 +75,8 @@ class World:
     def ray(self, ox, oy, oz, dx, dy, dz, maxd, any_hit=False):
         """Distance au premier obstacle (ou maxd)."""
         best = maxd
-        if dy < -1e-9:
+        rel = self.relief
+        if dy < -1e-9 and not rel:
             t = -oy / dy
             if 0 < t < best:
                 best = t
@@ -100,6 +143,10 @@ class World:
                 best = t0
                 if any_hit:
                     return best
+            if rel:
+                t = rel.cross(ox, oy, oz, dx, dy, dz, enter, min(tx, tz, best), (gx, gz))
+                if t is not None:
+                    return min(t, best)
             if tx < tz:
                 enter = tx
                 tx += tdx
@@ -124,7 +171,7 @@ class World:
         return self.grid.get((math.floor(x / CELL), math.floor(z / CELL)), ())
 
     def ground(self, x, z, maxy, pad=0.0):
-        g = 0.0
+        g = self.relief.h(x, z) if self.relief else 0.0
         for i in self.near(x, z):
             bx, bz, y0, y1, hw, hd, c, s = self.boxes[i]
             if y1 <= maxy and y1 > g:

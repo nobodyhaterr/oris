@@ -43,11 +43,7 @@ const PROPS = {
     }
     for (const a of [-1, 1]) { k.box('wood', 0, s / 2, a * (s / 2 - .022), .09, s * 1.18, .03, '#a98250', 0, 0, .78); k.box('wood', a * (s / 2 - .022), s / 2, 0, .03, s * 1.18, .09, '#a98250', .78); }
   },
-  barrel(k, p) {
-    k.cyl('metal', 0, .44, 0, .27, .27, .88, p.t, 0, 0, 0, 20);
-    for (const y of [.02, .3, .58, .87]) k.cyl('metal', 0, y, 0, .285, .285, .035, p.t, 0, 0, 0, 20);
-    k.cyl('metal', .12, .895, .05, .04, .04, .03, '#555a5c');
-  },
+  barrel(k, p) { const n = (p.x * 7 + p.z * 13 | 0) & 1; k.model(n ? 'barrel_03' : 'Barrel_01', 0, 0, 0, p.x * 5 + p.z * 3, n ? [.9, .95, .9] : 1, '#ffffff', n ? 0 : .35); },
   sandbags(k, p) {
     const r = rnd((p.x * 71 + p.z * 13 | 0) + 999), rows = Math.round(p.h / .2), n = Math.round(p.L / .5);
     for (let y = 0; y < rows; y++) for (let i = 0; i < n + (y % 2 ? -1 : 0); i++) for (const z of y < rows - 1 ? [-.13, .13] : [0]) {
@@ -57,20 +53,8 @@ const PROPS = {
       k.geo('cloth', g, (i - (n - 1) / 2 + (y % 2 ? .5 : 0)) * p.L / n, y * .2 + .1, z + (r() - .5) * .05, ['#b59f77', '#a8926b', '#c0aa82'][r() * 3 | 0], (r() - .5) * .1, (r() - .5) * .2, 0, p.L / n * .53, .108, .16);
     }
   },
-  barrier(k, p) {
-    const s = [[-.25, 0], [.25, 0], [.25, .1], [.13, .35], [.09, .95], [-.09, .95], [-.13, .35], [-.25, .1]].map(a => new THREE.Vector2(...a));
-    const g = new THREE.ExtrudeGeometry(new THREE.Shape(s), { depth: 1.96, bevelSize: .015, bevelThickness: .02, bevelSegments: 1 });
-    g.translate(0, 0, -.98); g.rotateY(Q); k.geo('concrete', g, 0, 0, 0, p.t || '#c3c1ba');
-    for (const x of [-.6, 0, .6]) k.box('concrete', x, .68, .115, .22, .1, .015, '#b8412f', -.05);
-  },
-  car(k, p) {
-    hull(k, 'metal', [[-2.1, .28], [2.1, .28], [2.15, .6], [2.05, .82], [.95, .9], [-1.75, .92], [-2.12, .82], [-2.15, .5]], 1.74, 0, p.t, .07);
-    hull(k, 'glass', [[-1.62, .88], [1.02, .88], [.32, 1.4], [-1.02, 1.42]], 1.5, 0, '#2c3437', .06);
-    hull(k, 'metal', [[-1.08, 1.4], [.36, 1.38], [.28, 1.45], [-.98, 1.47]], 1.44, 0, p.t, .03);
-    for (const x of [-.73, .73]) { for (const z of [-.68, .3, 1.38]) k.box('metal', x * (1 - .0), 1.14, z * .92, .05, .56, .07, p.t, z < 0 ? -.86 : z > 1 ? .8 : 0); for (const z of [-1.32, 1.3]) wheel(k, x * 1.1, .31, z, .31, .2); }
-    for (const x of [-.6, .6]) { k.box('glass', x, .66, -2.17, .34, .13, .05, '#dfe6e6'); k.box('metal', x, .7, 2.17, .34, .12, .05, '#7d2018'); }
-    k.box('metal', 0, .42, -2.17, 1.6, .16, .1, '#3c4143'); k.box('metal', 0, .42, 2.17, 1.6, .16, .1, '#3c4143'); k.box('metal', 0, .64, -2.165, .7, .1, .04, '#24282a');
-  },
+  barrier(k, p) { k.model('concrete_road_barrier', 0, 0, 0, 0, [1.3, 1.15, .8], p.t ? new THREE.Color(p.t).lerp(new THREE.Color('#ffffff'), .4).getStyle() : '#ffffff'); },
+  car(k) { k.model('covered_car', 0, 0, 0, 0, 1); },
   truck(k, p) {
     k.box('metal', 0, .62, 0, 1.0, .22, 5.4, '#3b4042');
     hull(k, 'metal', [[1.0, .6], [2.75, .6], [2.75, 1.25], [2.35, 1.3], [1.95, 2.0], [.72, 2.02], [.66, .9]], 1.9, 0, p.t, .06);
@@ -93,38 +77,43 @@ const PROPS = {
     const r = rnd(p.x * 97 + 500 | 0), c = [['#c8622b', '#d98a35'], ['#7c2b2b', '#a83c33'], ['#7d9440', '#a9b356'], ['#d9b44a', '#c49a34']];
     for (let i = 0; i < 4; i++) { k.box('wood', (i - 1.5) * .62, .92, 0, .54, .12, .76, '#c39a62'); for (let j = 0; j < 12; j++) k.ball('cloth', (i - 1.5) * .62 + (r() - .5) * .4, .99 + r() * .05, (r() - .5) * .6, .06, c[i][j % 2], 1, .9, 1, 7); }
   },
-  rock(k, p) {
-    const r = rnd(p.seed), g = new THREE.IcosahedronGeometry(1, 3), a = g.attributes.position, c = [];
-    for (let i = 0; i < 9; i++) c.push([r() * 2 - 1, r() * 1.4 - .4, r() * 2 - 1, .55 + r() * .3]);
-    for (const q of c) { const l = Math.hypot(q[0], q[1], q[2]); q[0] /= l; q[1] /= l; q[2] /= l; }
-    for (let i = 0; i < a.count; i++) {
-      let x = a.getX(i), y = a.getY(i), z = a.getZ(i);
-      for (const q of c) { const d = x * q[0] + y * q[1] + z * q[2] - q[3]; if (d > 0) { x -= q[0] * d; y -= q[1] * d; z -= q[2] * d; } }
-      const n = 1 + Math.sin(x * 9 + y * 7) * Math.sin(z * 8 - y * 5) * .035; a.setXYZ(i, x * n * p.w * .6, (y * n * .75 + .45) * p.h * .86, z * n * p.d * .6);
-    }
-    g.computeVertexNormals(); k.geo('rock', g, 0, 0, 0, p.t || '#a9b0b8');
-    const cap = g.clone(), b = cap.attributes.position, nn = cap.attributes.normal;
-    for (let i = 0; i < b.count; i += 3) { const up = (nn.getY(i) + nn.getY(i + 1) + nn.getY(i + 2)) / 3; for (let j = i; j < i + 3; j++) up > .55 ? b.setY(j, b.getY(j) + .05) : b.setXYZ(j, 0, 0, 0); }
-    k.geo('snow', cap);
-  },
+  rock(k, p) { const n = p.seed % 3, [m, w, h, d] = [['namaqualand_boulder_04', 2.51, 1.88, 2.46], ['boulder_01', 1.24, .99, 1.8], ['namaqualand_boulder_02', 2.48, .86, 1.22]][n]; k.model(m, 0, -.08 * p.h, 0, (p.seed >> 2 & 1) * P, [p.w * 1.16 / w, p.h * 1.12 / h, p.d * 1.16 / d], k.sky === 'arctic' ? '#e4ecff' : '#ffffff', k.sky === 'arctic' ? .85 : .3); },
   palm(k, p) {
-    const r = rnd(p.seed), H = 5.4 * p.s, lx = (r() - .5) * 1.2, lz = (r() - .5) * 1.2; let px = 0, pz = 0;
-    for (let i = 0; i < 11; i++) { const f = i / 11, x = lx * f * f, z = lz * f * f; k.cyl('wood', x, H * (f + .045), z, .2 - f * .07, .16 - f * .05, H / 11 + .02, i % 2 ? '#8d6d49' : '#7b5d3d', (z - pz) * .8, 0, -(x - px) * .8, 9); px = x; pz = z; }
-    for (let i = 0; i < 15; i++) {
-      const g = new THREE.PlaneGeometry(.95, 2.7, 2, 7), a = g.attributes.position, dr = .35 + r() * .5;
-      for (let j = 0; j < a.count; j++) { const v = (a.getY(j) + 1.35) / 2.7, x = a.getX(j); a.setXYZ(j, x, .95 * v - (dr + 1.05) * v * v * 1.25 - Math.abs(x) * .42, v * 2.5); }
-      g.computeVertexNormals(); k.geo('palm', g, lx, H + (i % 3) * .06, lz, i % 3 ? '#8fa05a' : '#b0a765', 0, i / 15 * P * 2 + r() * .3, 0, p.s, p.s, p.s);
+    const r = rnd(p.seed), H = 5.4 * p.s, lx = (r() - .5) * 1.2, lz = (r() - .5) * 1.2, n = 9; let px = 0, pz = 0;
+    for (let i = 0; i < n; i++) { const f = i / n, x = lx * f * f, z = lz * f * f; k.cyl('palmbark', x, H * (f + .5 / n), z, .21 - f * .07, .19 - f * .065, H / n + .04, i % 2 ? '#e6d8c6' : '#d5c4ae', (z - pz) * 1.1, i, -(x - px) * 1.1, 11, true); px = x; pz = z; }
+    k.ball('palmbark', lx, H + .02, lz, .24, '#a98f6a', 1, 1.5, 1, 10);
+    for (let i = 0; i < 34; i++) {
+      const t = i / 34, dead = i < 5, L = (dead ? 1.9 : 2.5 + r() * .7) * p.s, up = dead ? -.9 : -.25 + t * 1.25, dr = dead ? .55 : 1.15 - t * .35, a = i * 2.39996 + r() * .3, g = new THREE.PlaneGeometry(.62 * p.s, L, 2, 7), q = g.attributes.position, m = g.attributes.normal;
+      for (let j = 0; j < q.count; j++) { const v = q.getY(j) / L + .5, x = q.getX(j); q.setXYZ(j, x * (1 - v * .1), Math.sin(up) * L * v - dr * v * v * L * .62 - Math.abs(x) * .5, Math.cos(up) * L * (v - v * v * .16) + .1); }
+      g.computeVertexNormals(); for (let j = 0; j < q.count; j++) { const y = m.getY(j) < 0 ? -1 : 1; m.setXYZ(j, m.getX(j) * y * .6, Math.abs(m.getY(j)) + .5, m.getZ(j) * y + .3); }
+      k.geo('frond', g, lx, H + .05 + t * .12, lz, dead ? ['#8a6a3c', '#a5834e'][i & 1] : ['#ffffff', '#e9f0d2', '#d8e2bd'][i % 3], 0, a, 0);
     }
-    for (let i = 0; i < 5; i++) k.ball('wood', lx + Math.cos(i * 1.3) * .2, H - .12, lz + Math.sin(i * 1.3) * .2, .1, '#6d4a28', 1, 1.2, 1, 7);
   },
   pine(k, p) {
-    const s = p.s, r = rnd(p.seed); k.cyl('wood', 0, 1, 0, .17 * s, .12 * s, 2.2, '#5d4633');
-    for (let i = 0; i < 7; i++) {
-      const f = i / 7, R = (1.75 - f * 1.45) * s, g = new THREE.ConeGeometry(R, 1.35 * s, 16, 3, true), a = g.attributes.position;
-      for (let j = 0; j < a.count; j++) { const y = a.getY(j), w = 1 + (Math.sin(Math.atan2(a.getZ(j), a.getX(j)) * 8 + i) * .5) * .28; a.setXYZ(j, a.getX(j) * w, y - (y < -.4 * s ? .16 * r() : 0), a.getZ(j) * w); }
-      g.computeVertexNormals(); k.geo('leaf', g, 0, (1.5 + f * 4.4) * s, 0, '#38503f', 0, i); const c = g.clone(); c.scale(.9, .9, .9); k.geo('snow', c, 0, (1.6 + f * 4.4) * s, 0, '#f3f8fb', 0, i + .2);
+    const s = p.s, r = rnd(p.seed), H = 6.6 * s; k.cyl('bark', 0, H * .46, 0, .16 * s, .035 * s, H * .92, '#ffffff', 0, 0, 0, 9, true);
+    for (let i = 0; i < 15; i++) {
+      const f = i / 15, y = (.95 + f * 5.35) * s, R = (1.95 * (1 - f) ** .8 + .28) * s, n = i < 11 ? 6 : 4;
+      for (let j = 0; j < n; j++) {
+        const L = R * (.85 + r() * .3), g = new THREE.PlaneGeometry(L * .95, L, 2, 2), q = g.attributes.position, m = g.attributes.normal, dr = .3 + (1 - f) * .28;
+        for (let e = 0; e < q.count; e++) { const v = q.getY(e) / L + .5, x = q.getX(e); q.setXYZ(e, x, -v * v * L * dr + v * L * f * .55 - Math.abs(x) * .28, v * L); } for (let e = 0; e < q.count; e++) m.setXYZ(e, q.getX(e) / L * .8, .75, q.getZ(e) / L * .8);
+        k.geo('fir', g, 0, y + r() * .12, 0, ['#ffffff', '#dfe8d8', '#cfdccb'][(i + j) % 3], 0, (j + (i % 2) * .5) / n * P * 2 + r() * .35, 0);
+      }
     }
   },
+  // Arbre feuillu : tronc, branches et touffes tournées vers l'extérieur de la couronne.
+  tree(k, p) {
+    const s = p.s, r = rnd(p.seed), H = (2.5 + r() * .7) * s, R = (1.9 + r() * .4) * s, cy = H + R * .62, c = new THREE.Vector3(), t = p.t || '#ffffff'; k.cyl('bark', 0, H * .5, 0, .24 * s, .15 * s, H, '#e2d6c8', 0, 0, 0, 10, true);
+    for (let i = 0; i < 6; i++) { const a = i * 2.4 + r(), l = R * (.8 + r() * .3), e = .55 + r() * .4; k.cyl('bark', Math.cos(a) * Math.sin(e) * l / 2, H * .92 + Math.cos(e) * l / 2, Math.sin(a) * Math.sin(e) * l / 2, .1 * s, .03 * s, l, '#e2d6c8', Math.sin(a) * e, 0, -Math.cos(a) * e, 6, true); }
+    const n = 58; for (let i = 0; i < n; i++) {
+      const y = 1 - 2 * (i + .5) / n, q = Math.sqrt(1 - y * y), a = i * 2.39996 + r() * .5, d = R * (.62 + r() * .34), g = new THREE.PlaneGeometry(1.45 * s, 1.45 * s), m = g.attributes.normal, o = g.attributes.position; c.set(q * Math.cos(a), y * .78, q * Math.sin(a)); const rx = -(y * .8) + (r() - .5) * .9, ry = Math.atan2(c.x, c.z) + (r() - .5) * .9, E1 = new THREE.Euler(rx, ry, r() * 6, 'YXZ'); g.rotateZ(E1.z); g.rotateX(rx); g.rotateY(ry);
+      for (let j = 0; j < 4; j++) { const v = new THREE.Vector3(o.getX(j) * .6 + c.x * d, o.getY(j) * .6 + c.y * d + R * .15, o.getZ(j) * .6 + c.z * d).normalize(); m.setXYZ(j, v.x, v.y, v.z); }
+      k.geo('foliage', g, c.x * d, cy + c.y * d, c.z * d, new THREE.Color(t).multiplyScalar(.72 + (y * .5 + .5) * .3 + r() * .08).getStyle());
+    }
+  },
+  bush(k, p) {
+    const s = p.s, r = rnd(p.seed), n = 13; for (let i = 0; i < n; i++) { const a = i * 2.4 + r(), d = Math.sqrt(i / n) * .62 * s, y = (.34 + (1 - i / n) * .34) * s, g = new THREE.PlaneGeometry(1.05 * s, 1.05 * s), m = g.attributes.normal; g.rotateX(-.35 - r() * .7); g.rotateY(a + (r() - .5)); for (let j = 0; j < 4; j++) m.setXYZ(j, Math.sin(a) * .55, .8, Math.cos(a) * .55); k.geo('foliage', g, Math.sin(a) * d, y, Math.cos(a) * d, new THREE.Color(p.t || '#ffffff').multiplyScalar(.68 + r() * .3).getStyle()); }
+  },
+  mdl(k, p) { k.model(p.n, 0, 0, 0, 0, p.s, p.t || '#ffffff'); },
   container(k, p) {
     const L = 6.06, W = 2.44, H = 2.6, t = p.t, d = new THREE.Color(t).multiplyScalar(.78).getStyle();
     for (const x of [-1, 1]) { k.box('corrugated', x * (W / 2 - .05), H / 2, 0, .06, H - .24, L - .2, t); for (const z of [-1, 1]) k.box('metal', x * (W / 2 - .06), H / 2, z * (L / 2 - .06), .13, H, .13, d); for (const y of [.08, H - .06]) k.box('metal', x * (W / 2 - .05), y, 0, .11, .13, L, d); }
