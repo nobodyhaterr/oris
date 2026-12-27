@@ -7,6 +7,7 @@ Ils ont été recoupés, égalisés et mélangés pour le jeu.
 ## Armes, impacts et explosions : `public/snd/near.mp3`, `tail.mp3`, `far.mp3`, `boom.mp3`, `imp.mp3`, `mech.mp3`
 **The Free Firearm Sound Library**, Ben Jaszczak et Still North Media, CC0.
 https://opengameart.org/content/the-free-firearm-sound-library
+(copie utilisée : https://github.com/buddingmonkey/FreeFirearmsSFXLibrary)
 Tirs remontés en couches (claquement, souffle, coup grave, écho) par `tools/armes_son.py`. Impacts et douilles : chocs tirés des bruits de pas ci-dessous.
 
 ## Pas : `public/snd/steps.mp3`

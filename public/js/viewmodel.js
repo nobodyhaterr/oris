@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { buildGun, gunMaterials, reticleTexture, FINISHES } from './guns.js';
 import { SKINS, skinMaterials } from './skins.js';
-import { reach, BONES, UNDER, ONMAG } from './soldier.js';
-import { arms, binds, suit } from './tenue.js';
+import { reach, UNDER, ONMAG } from './soldier.js';
+import { Mains } from './mains.js';
 import { probe as light } from './light.js';
 import { flashTex } from './effects.js';
 
@@ -11,26 +11,24 @@ const V3 = THREE.Vector3, P = Math.PI, clamp = (v, a = 0, b = 1) => Math.max(a, 
 const E = new THREE.Euler(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), M = new THREE.Matrix4(), YAX = new V3(0, 1, 0), XAX = new V3(1, 0, 0);
 
 // Place un os du bras (repos : pointe vers -y) entre deux points, `up` fixant le côté du pouce.
+const LW = new V3(), LQ = new THREE.Quaternion();
 function put(b, from, to, up, L) { const y = new V3().subVectors(from, to), d = y.length(); y.divideScalar(d); const x = new V3().crossVectors(y, up).normalize().negate(), z = new V3().crossVectors(x, y); b.position.copy(from); b.quaternion.setFromRotationMatrix(M.makeBasis(x, y, z)); b.scale.set(1, d / L, 1); }
 
 export class ViewModel {
   constructor() {
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(56, 1, .008, 12); this.scene.add(this.cam);
     this.probe = light(); this.root = new THREE.Group(); this.scene.add(this.root); this.gunPos = new THREE.Group(); this.root.add(this.gunPos);
-    this.sun = new THREE.DirectionalLight('#fff', 1); this.scene.add(this.sun, this.sun.target); this.fl = new THREE.PointLight('#ffb765', 0, 2, 1.5); this.scene.add(this.fl);
-    this.bones = BONES.map(() => { const b = new THREE.Bone(); this.root.add(b); return b; }); this.arms = [1, -1].map(s => { const k = s > 0 ? 5 : 8; return { s, u: this.bones[k], f: this.bones[k + 1], h: this.bones[k + 2] }; });
+    this.sun = new THREE.DirectionalLight('#fff', 1); this.scene.add(this.sun, this.sun.target); this.fill = new THREE.DirectionalLight('#dfe6f0', 1); this.rim = new THREE.DirectionalLight('#fff1dc', 1); this.scene.add(this.fill, this.rim); this.fl = new THREE.PointLight('#ffb765', 0, 2, 1.5); this.scene.add(this.fl);
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: flashTex(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 2.5, 1.9) })); this.flash.visible = false; this.gunPos.add(this.flash);
-    this.ret = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); this.ret.renderOrder = 20; this.gunPos.add(this.ret);
-    this.ads = 0; this.kz = this.kx = this.ky = this.vkz = this.vkx = 0; this.sx = this.sy = 0; this.sp = 0; this.bob = 0; this.eq = 0; this.bolt = 0; this.t = 0; this.land = 0; this.slide = 0; this.guns = new Map(); this.mg = {}; this.muzzle = new V3(); this.throwT = 9; this.stab = 9; this.cycle = 9; this.pulse = { value: 0 }; this.insp = 0; this.deb = 9; this.jolt = 0; this.fam = null; this.kk = { kick: 0, ads: 0, eq: 1, sway: [0, 0] };
+    this.ret = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, color: new THREE.Color(2.2, 2.2, 2.2) })); this.ret.renderOrder = 20; this.gunPos.add(this.ret);
+    this.ads = 0; this.kz = this.kx = this.ky = this.vkz = this.vkx = 0; this.sx = this.sy = 0; this.sp = 0; this.bob = 0; this.eq = 0; this.bolt = 0; this.t = 0; this.land = 0; this.slide = 0; this.guns = new Map(); this.mg = {}; this.muzzle = new V3(); this.throwT = 9; this.stab = 9; this.cycle = 9; this.pulse = { value: 0 }; this.insp = 0; this.deb = 9; this.jolt = 0; this.ready = 0; this.fam = null; this.kk = { kick: 0, ads: 0, eq: 1, sway: [0, 0] };
   }
 
   attach(world) {                                                       // reprend la lumière de la map
-    const k = world.sky; this.world = world; this.scene.environment = world.env; this.scene.environmentIntensity = 1.1; this.sun.color.set(k.sunCol); this.sunPow = k.sunPow; this.sun.position.copy(world.sunDir);
+    const k = world.sky; this.world = world; this.scene.environment = world.env; this.scene.environmentIntensity = 1.1; this.sun.color.set(k.sunCol); this.sunPow = k.sunPow; this.sun.position.copy(world.sunDir); this.rim.color.set(k.sunCol).lerp(new THREE.Color('#ffffff'), .4); this.fillPow = k.open * (world.map.sky === 'night' ? 5.2 : 3.1);
   }
-  // Mêmes bras que le soldat vu de l'extérieur.
   setLook(l, cheap = this.low) {
-    this.look = l; if (!this.mat || cheap !== this.low) { this.mat?.dispose(); this.mat = suit(this.probe, cheap); this.low = cheap; if (this.skin) this.skin.material = this.mat; } this.mat.dress(l); const g = arms(l); if (this.skin) { this.skin.geometry = g; return; }
-    this.skin = new THREE.SkinnedMesh(g, this.mat); this.skin.frustumCulled = false; this.skin.boundingSphere = new THREE.Sphere(new V3(), 9); this.root.add(this.skin); this.root.updateMatrixWorld(true); this.skin.bind(new THREE.Skeleton(this.bones, binds(BONES.map(b => b.slice(2)))), new THREE.Matrix4()); 
+    this.look = l; if (!this.hands || !!cheap !== !!this.low) { this.low = cheap; if (this.hands) this.root.remove(this.hands.group); this.hands = new Mains(this.probe, cheap); this.arms = this.hands.arms; this.root.add(this.hands.group); } this.hands.dress(l);
   }
 
   setGun(id, optic, sup, fin, ret, retColor, skin = '') {
@@ -53,18 +51,19 @@ export class ViewModel {
     const eq = 1 - ease(this.eq), R = this.reload; let r = 0, off = new V3(), rot = new V3();
     if (R) { R.t += dt; if (R.t >= R.d) this.reload = null; r = clamp(R.t / R.d); }
 
-    const pistol = I.pistol, hip = I.knife ? [.13, -.14, -.3] : I.item && !pistol ? [.12, -.12, -.36] : I.bow ? [.07, -.1, -.2] : pistol ? [.1, -.125, -.38] : [.104, -.150, -.245], az = pistol ? -.36 : g.id === 'ak47' ? -.115 : I.sight ? I.sight[0] - .2 : -.17; const fv = 56 - 11 * A; if (Math.abs(this.cam.fov - fv) > .05) { this.cam.fov = fv; this.cam.updateProjectionMatrix(); }
+    const pistol = I.pistol, hip = I.knife ? [.125, -.118, -.31] : I.item && !pistol ? [.12, -.12, -.36] : I.bow ? [.07, -.1, -.2] : pistol ? [.1, -.125, -.38]  : I.sight && I.sight[0] - .2 > .1 || I.boltAction ? [.118, -.158, -.300] : [.104, -.150, -.245], az = pistol ? -.36 : g.id === 'ak47' ? -.115 : I.sight ? I.sight[0] - .2 : -.17; const fv = 56 - 11 * A; if (Math.abs(this.cam.fov - fv) > .05) { this.cam.fov = fv; this.cam.updateProjectionMatrix(); }
     const tilt = R ? Math.sin(clamp(r / .82) * P) ** .7 : 0, thr = this.throwT < .7 ? Math.sin(this.throwT / .7 * P) : 0, S = this.sp * h * (1 - tilt);
     off.set(hip[0] * h + bx + this.sx * .35 * h, hip[1] * h - I.eye * A + by + br + this.sy * .3 * h, hip[2] * h + az * A);
     off.y -= eq * .22 + this.land * .05 + thr * .1; off.z += this.kz * (h * .6 + .4);
     rot.set(this.kx * (h * .7 + .3) + this.sy * .8 * (h + .12) - eq * .7 - thr * .3, this.sx * 1.1 * (h + .12) + this.ky * h + .02 * h, this.sx * -.9 * h - bx * 1.6);
+    if (I.bow) { off.x += .052 * A; rot.z -= .30 * A; }                 // l'arc se penche : la cible reste dégagée
     off.x += S * (pistol ? -.02 : -.05); off.y -= S * (pistol ? .05 : .035); off.z += S * .04; rot.x += S * (pistol ? .5 : -.22); rot.y += S * (pistol ? .1 : .82); rot.z += S * (pistol ? 0 : .3) + this.slide * .35 * h; rot.z += (o.lean || 0) * -.1;
-    if (R) { off.x -= tilt * .02; off.y += tilt * .025; rot.x += tilt * .3; rot.z -= tilt * (R.shell ? -.35 : .38); rot.y += tilt * .16; }
+    if (R) { off.x -= tilt * (pistol ? .035 : .02); off.y += tilt * (pistol ? .05 : .045); off.z -= tilt * .03; rot.x += tilt * (pistol ? .34 : .42); rot.z -= tilt * (R.shell ? -.35 : .40); rot.y += tilt * (R.shell ? .16 : .30); }
     if (this.ins > .002) {                                              // présentation : un flanc, l'autre, puis retour
       const n = this.ins, t = this.insp || 4.2, a = seg(t, 0, .7) * (1 - seg(t, 1.7, 2.3)), b = seg(t, 1.8, 2.5) * (1 - seg(t, 3.5, 4.1)), L = (I.muzzle[0] - I.stock) / 2; rot.y += n * (a * 1.15 - b * 1.0); rot.z += n * (a * -.35 + b * .5 + Math.sin(t * 2.2) * .05); rot.x += n * (a * .12 + b * .22); off.x += n * (a * (.02 + L * .5) - b * (.05 + L * .55)); off.y += n * (.05 + .015 * Math.sin(t * 3)); off.z -= n * (.09 + (a + b) * L * .3);
     }
     if (this.deb < .62) { const v = 1 - ease(this.deb / .62); if (pistol || I.knife) rot.x -= v * v * P * 2; else { rot.z += v * v * P * (this.fam.r > 2 ? 2 : 1) * .5; rot.y += v * .7; off.x -= v * .05; } }      // sortie d'arme des skins
-    if (I.knife && this.stab < .42) { const k = Math.sin(clamp(this.stab / .42) * P); off.z -= k * .24; off.x -= k * .1; off.y += k * .06; rot.y += k * .7; rot.z += k * .9; }
+    if (I.knife) { rot.x += 1.16; rot.y += 1.02; if (this.stab < .5) { const t = this.stab / .5, a = seg(t, 0, .2) * (1 - seg(t, .2, .4)), k = seg(t, .16, .44) * (1 - seg(t, .56, 1)); off.x += a * .06 - k * .17; off.y += a * .05 + k * .02; off.z += a * .03 - k * .11; rot.x += a * .2 - k * .92; rot.y += a * -.5 + k * .42; rot.z += k * -.35; } }
 
     // culasse, pompe, verrou
     let hold = new V3(0, I.lh[1], -I.lh[0]), trig = null, boltZ = 0;
@@ -74,29 +73,38 @@ export class ViewModel {
     if (g.bolt && !I.boltAction) g.bolt.position.z = boltZ;
 
     // rechargement : la main gauche retire puis remet le chargeur
-    let lhRot = I.bow ? [.2, -.15, 0] : pistol ? [.3, -.55, 0] : null, magOff = 0, hand = 0;
+    let magOff = 0, hand = 0, open = 0, free = 0;
     if (R && g.mag) {
       if (R.shell) { const k = r, q = seg(k, 0, .35), b = seg(k, .72, 1); hold.lerp(new V3(-.02, -.12, -.08), q * (1 - b)); const u = seg(k, .35, .7) * (1 - b); hold.lerp(new V3(0, -.03, -.09), u); hand = q * (1 - b); }
-      else { const out = seg(r, .17, .33), inn = seg(r, .46, .64), grab = seg(r, .02, .17) * (1 - seg(r, .68, .82)); magOff = out * (1 - inn); const m = new V3(0, I.magAt[1] - (pistol ? .02 : .05), -I.magAt[0]); hand = grab; hold.lerp(m, grab); hold.y -= magOff * .3; hold.x -= magOff * .1; hold.z += magOff * .06; g.mag.position.set(-magOff * .1, -magOff * .3, magOff * .06); g.mag.rotation.set(magOff * .3, 0, magOff * .4); if (R.empty && !I.boltAction) { const c = seg(r, .82, .88) * (1 - seg(r, .92, .97)); if (g.bolt) g.bolt.position.z = c * .045; rot.x += c * .06; hold.lerp(new V3(-.02, .06, .02), seg(r, .74, .84) * (1 - seg(r, .92, 1)) * (pistol ? 1 : .8)); } if (r > .6 && r < .72) rot.x += Math.sin((r - .6) / .12 * P) * .05; }
+      else { const out = seg(r, .17, .33), inn = seg(r, .46, .64), grab = seg(r, .02, .17) * (1 - seg(r, .68, .82)); magOff = out * (1 - inn); const m = new V3(0, I.magAt[1] - (pistol ? .02 : .035), -I.magAt[0]); hand = grab; open = Math.max(Math.sin(seg(r, .0, .15) * P), Math.sin(seg(r, .66, .90) * P)); free = r > .5 ? 1 : .45; hold.lerp(m, grab); hold.y -= magOff * .3; hold.x -= magOff * .1; hold.z += magOff * .06; g.mag.position.set(-magOff * .1, -magOff * .3, magOff * .06); g.mag.rotation.set(magOff * .3, 0, magOff * .4); if (R.empty && !I.boltAction) { const c = seg(r, .82, .88) * (1 - seg(r, .92, .97)); if (g.bolt) g.bolt.position.z = c * .045; rot.x += c * .06; hold.lerp(new V3(-.02, .06, .02), seg(r, .74, .84) * (1 - seg(r, .92, 1)) * (pistol ? 1 : .8)); } if (r > .6 && r < .72) rot.x += Math.sin((r - .6) / .12 * P) * .05; }
     } else if (g.mag) { g.mag.position.set(0, 0, 0); g.mag.rotation.set(0, 0, 0); }
 
     if (g.tick) { const k = this.kk; k.kick = this.jolt; k.ads = A; k.eq = ease(this.deb / .8); k.sway[0] = this.sx; k.sway[1] = this.sy; g.tick(this.t, k); if (g.motes) g.motes.visible = A < .6; }
     const gp = this.gunPos; gp.position.copy(off); gp.quaternion.setFromEuler(E.set(rot.x, rot.y, rot.z, 'YXZ')); gp.updateMatrix();
     this.root.quaternion.copy(o.quat); this.cam.quaternion.copy(o.quat); this.cam.rotation.z = this.cam.rotation.z;
 
-    // bras
+    // bras : [pose des doigts, décalage du poignet dans le repère de la main]
+    const H = this.hands, kf = 1 - Math.exp(-dt * 22), knife = I.knife, held = I.item && !pistol;
     for (const a of this.arms) {
-      const s = a.s, left = s < 0, hq = Q2; let p;
-      if (!left) { p = new V3(0, I.knife ? 0 : -.042, I.knife ? 0 : .012); hq.setFromEuler(E.set(I.knife ? P / 2 : .28, .12, 0, 'XYZ')); if (trig) { p.lerp(trig.p, trig.k); } }
-      else { p = hold; if (I.knife || I.item && !pistol && !(thr > 0)) { for (const b of [a.u, a.f, a.h]) { b.position.set(0, -9, 0); b.scale.setScalar(1e-5); } continue; } if (lhRot) hq.setFromEuler(E.set(lhRot[0], lhRot[1], 0, 'YXZ')); else hq.copy(UNDER); hq.slerp(ONMAG, hand); }
-      const wp = p.clone().applyQuaternion(gp.quaternion).add(gp.position); if (left && thr > 0) { const c = clamp(this.throwT / .7), z = seg(c, .3, .55); wp.lerp(new V3(-.17 + z * .08, .02 + Math.sin(c * P) * .07 - z * .05, -.24 - z * .22), Math.min(1, thr * 1.4)); } const wq = hq.clone().premultiply(gp.quaternion);
-      const wr = new V3(s * .03, -.008, .066).applyQuaternion(wq).add(wp), sh = new V3(s * .19, -.27 - this.sp * .02, .12), el = new V3(), pole = new V3(s * .7, -1, .15), end = reach(sh, wr, pole, .31, .285, el).clone(), up = new V3(0, 1, 0).applyQuaternion(wq);
-      a.h.position.copy(wr); a.h.quaternion.copy(wq).multiply(Q1.setFromAxisAngle(XAX, P / 2)); a.h.scale.setScalar(1); put(a.u, sh, el, up, .28); put(a.f, el, wr, up, .26);
+      const s = a.s, left = s < 0, hq = Q2; let p, w = [.031, -.004, .080], name = 'tir', to = null, tk = 0;
+      if (!left) {
+        p = new V3(0, knife || held ? 0 : -.044, knife || held ? 0 : .013); hq.setFromEuler(E.set(knife ? -1.1 : held ? -.2 : .26, .10, 0, 'XYZ')); if (knife) { name = 'poing'; w = [.030, .004, .078]; } else if (held) name = 'grip'; else if (I.bow) name = 'grip'; else if (this.ready > 0) name = 'tir';
+        if (trig) { p.lerp(trig.p, trig.k); to = 'charg'; tk = trig.k; }
+      } else {
+        p = hold; const off2 = (knife || held) && !(thr > 0); H.show(a, !off2); if (off2) continue;
+        if (I.bow) { hq.setFromEuler(E.set(.2, -.15, 0, 'YXZ')); name = 'grip'; } else if (pistol) { hq.setFromEuler(E.set(.22, -.62, 0, 'YXZ')); name = 'appui'; w = [.046, -.012, .082]; } else { hq.copy(UNDER); name = 'garde'; w = [.018, -.004, .066]; }
+        if (hand > 0) { hq.slerp(LQ.copy(ONMAG), hand); w = w.map((v, i) => v + ([.026, .0, .074][i] - v) * hand); to = 'charg'; tk = hand; } if (open > 0) { to = 'open'; tk = open; } if (thr > 0) { to = this.throwT < .26 ? 'poing' : 'open'; tk = 1; }
+      }
+      H.pose(a, name, kf, to, tk);
+      const wp = p.clone().applyQuaternion(gp.quaternion).add(gp.position); if (left && open > 0) wp.addScaledVector(LW.set(-.075, .035, .02), Math.sin(open * P * .5) * free); if (left && thr > 0) { const c = clamp(this.throwT / .7), z = seg(c, .3, .55); wp.lerp(new V3(-.17 + z * .08, .02 + Math.sin(c * P) * .07 - z * .05, -.24 - z * .22), Math.min(1, thr * 1.4)); } const wq = hq.clone().premultiply(gp.quaternion);
+      const wr = new V3(s * w[0], w[1], w[2]).applyQuaternion(wq).add(wp), sh = new V3(s * .21, -.30 - this.sp * .02, .10), el = new V3(), pole = new V3(s * .8, -1, .1), end = reach(sh, wr, pole, .32, .29, el).clone(), up = new V3(0, 1, 0).applyQuaternion(wq);
+      a.h.position.copy(wr); a.h.quaternion.copy(wq); put(a.u, sh, el, up, .28); put(a.f, el, wr, up, .26);
     }
 
     // lumière
     if (this.flash.visible) { this.flash.position.set(0, I.muzzle[1], -I.muzzle[0] - .03); this.flash.scale.setScalar((pistol ? .15 : .21) * (o.sup ? .25 : 1) * (1 - A * .5)); if ((this.flT -= dt) < 0) this.flash.visible = false; } this.fl.intensity *= Math.exp(-dt * 40);
     gp.updateMatrixWorld(); this.root.updateMatrixWorld(true); this.muzzle.set(0, I.muzzle[1], -I.muzzle[0]).applyMatrix4(gp.matrixWorld); this.fl.position.copy(this.muzzle); this.eject = new V3(I.eject[2], I.eject[1], -I.eject[0]).applyMatrix4(gp.matrixWorld);
     this.sun.intensity += (this.sunPow * (o.shade ? .04 : 1) - this.sun.intensity) * Math.min(1, dt * 8);
+    { const s = 1 - this.sun.intensity / this.sunPow * .55; this.fill.intensity = this.fillPow * s; this.rim.intensity = this.fillPow * 1.5 * s; this.fill.position.set(-.75, .55, .6).applyQuaternion(this.cam.quaternion); this.rim.position.set(.35, .85, -.55).applyQuaternion(this.cam.quaternion); }      // appoint : les reliefs restent lisibles à l'ombre
   }
 }

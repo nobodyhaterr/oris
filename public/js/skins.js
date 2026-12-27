@@ -97,7 +97,7 @@ FAMILIES.forEach((k, i) => { SKINS[k].id = k; SKINS[k].i = i; SKINS[k].col = '#'
 
 const v3 = a => `vec3( ${a.slice(0, 3).map(v => v.toFixed(4)).join(', ')} )`;
 // rôle : 1 corps, 2 métal, 3 sombre, 4 lumière. Porté par la matière (arme en main) ou par chaque sommet (arme des autres joueurs).
-const ROLE = { main: 1, tan: 1, poly: 1, mag: 1, wood: 1, k1: 1, steel: 2, brass: 2, bright: 2, k2: 2, dark: 3, rubber: 3, cloth: 3, k3: 3, red: 4, green: 4, orange: 4, yellow: 4, blue: 4, white: 4, k4: 4 };
+const ROLE = { main: 1, tan: 1, poly: 1, mag: 1, wood: 1, k1: 1, steel: 2, brass: 2, bright: 2, k2: 2, dark: 3, rubber: 3, cloth: 3, k3: 3, red: 4, green: 4, orange: 4, yellow: 4, blue: 4, white: 4, lueur: 4, k4: 4 };
 export const roleOf = m => ROLE[m] || 2;
 
 export function skinMat(id, role, probe, cheap, pulse) {

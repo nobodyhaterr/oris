@@ -141,7 +141,7 @@ export class UI {
 
   frame(g, dt) {
     const a = this.a, now = performance.now(), S = a.S, h = innerHeight, on = g.alive && g.state === 'play'; if (!g.me) return;
-    const cr = $('#cross'), I = a.vm.gun?.info, blind = I && !I.sight && !I.iron, vis = !on || g.third || g.pick || g.scoped || a.vm.ads >= .4 && !blind ? 0 : g.reload > 0 || a.vm.sp >= .6 ? .4 : 1; if (this.cv !== vis) cr.style.opacity = this.cv = vis;
+    const cr = $('#cross'), I = a.vm.gun?.info, blind = I && (I.bow || !I.sight && !I.iron), vis = !on || g.third || g.pick || g.scoped || a.vm.ads >= .4 && !blind ? 0 : g.reload > 0 || a.vm.sp >= .6 ? .4 : 1; if (this.cv !== vis) cr.style.opacity = this.cv = vis;
     if (on && g.wd && !I?.knife && !(I?.item && !I.pistol)) { const b = g.body, w = g.wd, sp = w.hip * (b.crouch ? .72 : 1) * (1 + Math.min(1, b.speed / 5) * .55 + (b.ground ? 0 : 1.1)) + g.spread, px = Math.tan(sp * .8 * Math.PI / 180) / Math.tan(g.fov * Math.PI / 360) * h / 2; this.gp = (this.gp || 10) + (Math.min(px * (.55 + S.cross.gap * .45), h * .045) - (this.gp || 10)) * Math.min(1, dt * 18); this.cross(cr, this.gp, this.gp > h * .021); } else if (on) this.cross(cr, 0, 1, 1);
     const sc = $('#scope'); if (sc.hidden === !!g.scoped) { sc.hidden = !g.scoped; if (g.scoped) this.scopeDraw(g.optic()); }
     put($('#hint'), !on ? '' : g.em ? 'Bouge pour arrêter de danser' : g.reload > 0 ? '' : g.ammo[g.cur] && !g.ammo[g.cur][0] && !g.ammo[g.cur][1] ? 'Plus de munitions' : g.ammo[g.cur] && g.ammo[g.cur][0] <= g.wd.mag * .2 && g.ammo[g.cur][1] ? 'R pour recharger' : ''); const rb = $('#rbar'); rb.hidden = !(g.reload > 0 && on); if (!rb.hidden) rb.firstElementChild.style.width = `${100 - g.reload / g.reloadD * 100}%`;
