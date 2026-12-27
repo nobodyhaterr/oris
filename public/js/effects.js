@@ -57,7 +57,7 @@ export class Effects {
     this.holes.count = this.scorch.count = 0; this.tr.visible = this.sh.visible = false;
     this.weather(opt); this.mine = s.children.slice(n0);
   }
-  dispose() { for (const o of this.mine) { o.removeFromParent(); o.geometry?.dispose(); o.material?.dispose?.(); } this.wu.roof.value.dispose(); }
+  dispose() { for (const o of this.mine) { const m = o.material; o.removeFromParent(); o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); m?.map?.dispose(); m?.uniforms?.map?.value?.dispose?.(); m?.dispose?.(); } this.wu.roof.value.dispose(); }
 
   blobs(list) { if (!list.length) { this.blob.count = 0; return; } Q.setFromUnitVectors(Z, UP); let i = 0; for (const p of list) if (i < 20) this.blob.setMatrixAt(i++, M.compose(V.set(p.x, p.y + .025, p.z), Q, S.setScalar(1.15))); this.blob.count = i; this.blob.instanceMatrix.needsUpdate = true; }
 

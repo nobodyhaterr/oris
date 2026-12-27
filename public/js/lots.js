@@ -14,7 +14,7 @@ function multi(gl) {
 const drop = function () { this.array = null; };                       // une fois sur la carte graphique, la copie ne sert plus
 
 export class Lots {
-  constructor(world) { this.w = world; this.l = []; this.chunks = []; this.full = false; this.M = new THREE.Matrix4(); this.F = new THREE.Frustum(); this.fwd = new THREE.Vector3(); if (world.renderer) multi(world.renderer.getContext()); }
+  constructor(world) { this.w = world; this.l = []; this.chunks = []; this.hide = []; this.near = []; this.full = false; this.M = new THREE.Matrix4(); this.F = new THREE.Frustum(); this.fwd = new THREE.Vector3(); if (world.renderer) multi(world.renderer.getContext()); }
 
   // at : { nom: [tableau, taille, normalisé] } ; list : morceaux { box: [x0, y0, z0, x1, y1, z1], i: [liste, liste allégée, liste lointaine], work }.
   add(name, mat, at, count, list, { cast = true, receive = true, order = 0 } = {}) {
@@ -32,12 +32,39 @@ export class Lots {
     const C = this.chunks, n = C.length; this.B = new Float32Array(n * 6); this.S = new Int32Array(n * 6); this.K = new Uint16Array(n); this.dead = new Uint8Array(n); this.lv = new Uint8Array(n); this.D = new Float32Array(n); this.bin = new Uint8Array(n); this.ord = new Uint32Array(n); this.cnt = new Uint32Array(BINS + 1);
     C.forEach((c, i) => { this.B.set(c.box, i * 6); for (let k = 0; k < 3; k++) { this.S[i * 6 + k * 2] = c.at[k]; this.S[i * 6 + k * 2 + 1] = c.len[k]; } this.K[i] = c.lot; });
   }
+  // Gros murs, planchers et tours : tout morceau entièrement caché derrière l'un d'eux n'est pas dessiné.
+  walls(boxes, works = []) {
+    const of = new Int16Array(boxes.length).fill(-1); works.forEach((w, k) => of.fill(k, w.b[0], w.b[1])); this.hide = []; this.near = [];
+    boxes.forEach(([x, y, z, w, h, d, r, m, , f], i) => { if ((f & 3) !== 3 || m === 'glass') return; const e = .06, a = Math.max(w * h, d * h, w * d); if (a > 34 && Math.min(w, h, d) > .14) this.hide.push({ x, z, y0: y + e, y1: y + h - e, hw: w / 2 - e, hd: d / 2 - e, c: Math.cos(r), s: Math.sin(r), a, work: of[i], ox: 0, oy: 0, oz: 0, k: 0 }); });
+  }
+  // Les 14 plus gênants depuis la caméra (surface vue rapportée à la distance).
+  pick(x, y, z) {
+    const N = this.near; N.length = 0; for (const o of this.hide) {
+      if (o.off) continue; const dx = x - o.x, dz = z - o.z, lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c, ax = Math.max(0, Math.abs(lx) - o.hw), az = Math.max(0, Math.abs(lz) - o.hd), ay = Math.max(0, o.y0 - y, y - o.y1), q = ax * ax + ay * ay + az * az; if (q < .02 || q > 14400) continue;
+      o.k = (ax * o.hd * (o.y1 - o.y0) + az * o.hw * (o.y1 - o.y0) + ay * 2 * o.hw * o.hd) / (q * Math.sqrt(q) + 8); if (N.length < 14 || o.k > N[N.length - 1].k) { o.ox = lx; o.oy = y; o.oz = lz; let i = N.length < 14 ? N.push(o) - 1 : 13; N[i] = o; while (i && N[i - 1].k < o.k) { N[i] = N[i - 1]; N[--i] = o; } }
+    }
+  }
+  // Boîte convexe : si les huit coins du morceau sont derrière elle, tout le morceau l'est.
+  hidden(o) {
+    const B = this.B, x0 = B[o], y0 = B[o + 1], z0 = B[o + 2], x1 = B[o + 3], y1 = B[o + 4], z1 = B[o + 5];
+    next: for (const w of this.near) {
+      const { c, s, ox, oy, oz, hw, hd } = w; for (let k = 0; k < 8; k++) {
+        const dx = (k & 1 ? x1 : x0) - w.x, dz = (k & 2 ? z1 : z0) - w.z, vx = dx * c - dz * s - ox, vz = dx * s + dz * c - oz, vy = (k & 4 ? y1 : y0) - oy; let a = 0, b = .998, t, u;
+        if (vx > 1e-6 || vx < -1e-6) { t = (-hw - ox) / vx; u = (hw - ox) / vx; if (t > u) { const q = t; t = u; u = q; } if (t > a) a = t; if (u < b) b = u; } else if (ox < -hw || ox > hw) continue next;
+        if (vy > 1e-6 || vy < -1e-6) { t = (w.y0 - oy) / vy; u = (w.y1 - oy) / vy; if (t > u) { const q = t; t = u; u = q; } if (t > a) a = t; if (u < b) b = u; } else if (oy < w.y0 || oy > w.y1) continue next;
+        if (vz > 1e-6 || vz < -1e-6) { t = (-hd - oz) / vz; u = (hd - oz) / vz; if (t > u) { const q = t; t = u; u = q; } if (t > a) a = t; if (u < b) b = u; } else if (oz < -hd || oz > hd) continue next;
+        if (a >= b) continue next;
+      }
+      return true;
+    }
+    return false;
+  }
   meshes() { return this.l.flatMap(l => [l.a.o, l.b.o]); }
   skin(name, mat) { for (const l of this.l) if (l.name === name) l.a.o.material = l.b.o.material = mat; }
 
   // Constructions effondrées : morceaux retirés puis remis.
-  cut(work, off) { this.chunks.forEach((c, i) => { if (c.work === work) this.dead[i] = off ? 1 : 0; }); }
-  mend() { let any = false; for (let i = 0; i < this.dead.length; i++) if (this.dead[i]) { this.dead[i] = 0; any = true; } return any; }
+  cut(work, off) { this.chunks.forEach((c, i) => { if (c.work === work) this.dead[i] = off ? 1 : 0; }); for (const o of this.hide) if (o.work === work) o.off = off; }
+  mend() { let any = false; for (const o of this.hide) o.off = false; for (let i = 0; i < this.dead.length; i++) if (this.dead[i]) { this.dead[i] = 0; any = true; } return any; }
   pieces(work) { return this.chunks.filter(c => c.work === work && c.src).map(c => ({ ...c.src, o: this.l[c.lot].a.o })); }
 
   // Choix des morceaux pour cette caméra. detail : multiplie les distances des niveaux.
@@ -47,9 +74,9 @@ export class Lots {
     const m = cam.matrixWorld.elements, x = m[12], y = m[13], z = m[14], flat = cam.isOrthographicCamera, k = flat ? 1e6 : detail * Math.max(.6, cam.projectionMatrix.elements[5] / 1.19), d1 = FAR1 * k, d2 = FAR2 * k, P = this.P ||= new Float64Array(24); this.F.setFromProjectionMatrix(this.M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).planes.forEach((p, i) => { P[i * 4] = p.normal.x; P[i * 4 + 1] = p.normal.y; P[i * 4 + 2] = p.normal.z; P[i * 4 + 3] = p.constant; });
     cnt.fill(0); for (let i = 0, o = 0; i < n; i++, o += 6) { const dx = Math.max(B[o] - x, 0, x - B[o + 3]), dy = Math.max(B[o + 1] - y, 0, y - B[o + 4]), dz = Math.max(B[o + 2] - z, 0, z - B[o + 5]), d = D[i] = Math.sqrt(dx * dx + dy * dy + dz * dz), q = bin[i] = d < 64 ? d * 2 | 0 : Math.min(BINS - 1, 128 + (d - 64) / 4 | 0); cnt[q + 1]++; }
     for (let i = 1; i <= BINS; i++) cnt[i] += cnt[i - 1]; for (let i = 0; i < n; i++) ord[cnt[bin[i]]++] = i;
-    let seen = 0; for (let j = 0; j < n; j++) {
+    const veil = !flat && this.hide.length > 0; if (veil) this.pick(x, y, z); let seen = 0; for (let j = 0; j < n; j++) {
       const i = ord[j], o = i * 6; if (dead[i]) continue; const d = D[i];
-      if (d > 0) { let out = false; for (let q = 0; q < 24; q += 4) { const a = P[q], b = P[q + 1], c = P[q + 2]; if (a * B[a > 0 ? o + 3 : o] + b * B[b > 0 ? o + 4 : o + 1] + c * B[c > 0 ? o + 5 : o + 2] + P[q + 3] < 0) { out = true; break; } } if (out) continue; }
+      if (d > 0) { let out = false; for (let q = 0; q < 24; q += 4) { const a = P[q], b = P[q + 1], c = P[q + 2]; if (a * B[a > 0 ? o + 3 : o] + b * B[b > 0 ? o + 4 : o + 1] + c * B[c > 0 ? o + 5 : o + 2] + P[q + 3] < 0) { out = true; break; } } if (out || veil && d > 3 && this.hidden(o)) continue; }
       let q = lv[i]; const a = q === 0 ? d1 * 1.06 : d1 * .96, b = q === 2 ? d2 * .96 : d2 * 1.04; lv[i] = q = d < a ? 0 : d < b ? 1 : 2; const c = S[o + q * 2 + 1]; if (!c) continue;
       const T = L[K[i]], l = (d < NEAR ? T.a : T.b).l; if (!l.n) l.d = d; l.s[l.n] = S[o + q * 2]; l.c[l.n++] = c; l.sum += c; seen++;
     }

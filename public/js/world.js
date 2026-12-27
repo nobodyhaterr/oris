@@ -75,9 +75,12 @@ export class World {
     this.U = { uLm: { value: null }, uSunMap: { value: null }, uLk: { value: 1 }, uBk: { value: 1 }, uOpen: { value: 1 / this.sky.open }, uLift: { value: this.map.relief ? this.sky.open * .5 : 1e-4 }, uFloor: { value: this.sky.open * (this.map.sky === 'night' ? .55 : .03) }, uNoise: { value: noiseMap() }, uTime: { value: 0 }, uIce: { value: new THREE.Vector4(...(this.map.ice || [0, 0, 1, 1])) }, uDom: { value: new THREE.Vector3(this.sunDir.x * .35, .7, this.sunDir.z * .35) } };
     try {
       const [b, lm, sm] = await Promise.all([fetch(`/lm/${id}.bin`).then(r => { if (!r.ok) throw new Error('lumière absente'); return r.arrayBuffer(); }), image(`/lm/${id}.webp`), image(`/lm/${id}_s.webp`)]), d = new DataView(b), n = d.getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); let o = 4 + n;
-      this.L = { ...h, prop: new Uint8Array(b, o, h.nv * 4), vol: new Uint8Array(b, o + h.nv * 4) }; this.U.uLm.value = lm; this.U.uSunMap.value = sm; this.U.uLk.value = h.k; this.U.uBk.value = h.pk; this.disposables.push(lm, sm);
+      this.L = { ...h, prop: new Uint8Array(b, o, h.nv * 4), vol: this.unroll(new Uint8Array(b, o + h.nv * 4), h.vol0) }; this.U.uLm.value = lm; this.U.uSunMap.value = sm; this.U.uLk.value = h.k; this.U.uBk.value = h.pk; this.disposables.push(lm, sm);
     } catch (e) { console.warn(e.message); }
   }
+
+  // Sondes : rangées par grandeur, en différences le long de x (fichier deux fois plus léger).
+  unroll(a, [, , , , , , nx, ny, nz]) { const G = nx * ny * nz, o = new Uint8Array(G * 14); for (let c = 0, i = 0; c < 14; c++) for (let r = 0, j = c; r < ny * nz; r++) { let v = 0; for (let x = 0; x < nx; x++, j += 14) o[j] = v = v + a[i++] & 255; } return o; }
 
   async makeSky() {
     const k = this.sky, u = this.skyU = { sky: { value: null }, k: { value: k.k }, glare: { value: k.glare }, haze: { value: 1 }, sunC: { value: lin(k.sunCol).multiplyScalar(k.sunPow / Math.PI) }, disc: { value: new THREE.Vector3(...k.disc).normalize() }, fogC: { value: lin(k.fog[0]) } };
@@ -144,7 +147,7 @@ export class World {
     const nm = new THREE.Matrix3(), W = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), l = new THREE.Vector3(), ln = new THREE.Vector3(), lm = new THREE.Matrix3();
     const kit = new PropKit((mat, geo, local, base, tint) => {
       if (geo.type === 'BoxGeometry' && mat !== 'glow') return this.propBox(this.matName(mat), geo, W.multiplyMatrices(base, local), local, tone(mat, tint));
-      const q = geo.index ? geo.toNonIndexed() : geo, P = q.attributes.position, N = q.attributes.normal, U = q.attributes.uv, b = this.bucket(this.matName(mat)), c = tone(mat, tint);
+      const X = geo.index?.array, q = X ? geo.toNonIndexed() : geo, P = q.attributes.position, N = q.attributes.normal, U = q.attributes.uv, b = this.bucket(this.matName(mat)), c = tone(mat, tint);
       const size = scaleOf(this.matName(mat)), scale = LEAF[mat] ? 0 : 1 / size, C = geo.type === 'CylinderGeometry' ? geo.parameters : null, cu = C && Math.max(1, Math.round(Math.PI * (C.radiusTop + C.radiusBottom) / size)), cv = C && C.height / size;
       W.multiplyMatrices(base, local); nm.getNormalMatrix(W); lm.getNormalMatrix(local);
       // version allégée : coins déjà présents, reliés autrement
@@ -155,8 +158,9 @@ export class World {
         const ax = Math.abs(ln.x), ay = Math.abs(ln.y), az = Math.abs(ln.z);
         b.p.push(v.x, v.y, v.z); b.n.push(n.x, n.y, n.z); b.c.push(c.r, c.g, c.b);
         if (!scale) b.u.push(U.getX(i), U.getY(i)); else if (C && Math.abs(N.getY(i)) < .9) b.u.push(U.getX(i) * cu, U.getY(i) * cv); else if (ay > ax && ay > az) b.u.push(l.x * scale, l.z * scale); else if (ax > az) b.u.push(l.z * scale, l.y * scale); else b.u.push(l.x * scale, l.y * scale);
-        b.l.push(-1); b.q.push(0, 0); b.v.push(this.nv++);
+        b.l.push(-1); b.q.push(0, 0); b.v.push(this.nv + (X ? X[i] : i));
       }
+      this.nv += X ? geo.attributes.position.count : P.count;
     });
     kit.sky = map.sky; kit.model = (name, x, y, z, r, s, tint = '#ffffff', grey = 0) => {
       const m = model(name); if (!m) return; const c = lin(tint), [sx, sy, sz] = typeof s === 'number' ? [s, s, s] : s; W.compose(v.set(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r), l.set(sx, sy, sz)).premultiply(kit.base); nm.getNormalMatrix(W);
@@ -235,7 +239,7 @@ export class World {
       (this.meta ||= {})[name] = { metal: b.metal, alpha: b.alpha }; const m = this.material(name); this.disposables.push(m); this.lots.add(name, m, g.at, g.count, parts, { cast: !['glow', 'water', 'paint', this.matName(this.map.ground.m)].includes(name), receive: !glow, order: LEAF[name] ? 2 : 0 }); this.buf.set(name, { l: [], far: [] });
       progress(++i / this.buf.size); await wait();
     }
-    this.used = this.names(); this.buf.clear(); this.charts = []; this.lots.close(); this.land = this.lots.meshes(); this.scene.onBeforeRender = (R, s, cam) => this.lots.cull(cam, this.opt.det || 1); horizon.build(this); this.bakeShadow();
+    this.used = this.names(); this.buf.clear(); this.charts = []; this.lots.close(); this.lots.walls(this.map.boxes, this.map.works); this.land = this.lots.meshes(); this.scene.onBeforeRender = (R, s, cam) => this.lots.cull(cam, this.opt.det || 1); horizon.build(this); this.bakeShadow();
   }
 
   material(name) {

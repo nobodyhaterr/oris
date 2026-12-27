@@ -54,7 +54,7 @@ export class Game {
   constructor(app) { this.app = app; this.body = new Body(); this.ents = new Map(); this.nades = new Map(); this.alive = false; this.fov = 80; this.shake = 0; this.spread = 0; this.frus = new THREE.Frustum(); this.zoomK = 1; }
 
   enter(room, you, world) {
-    if (this.fx?.scene === world.scene) this.fx.dispose(); this.world = world; this.room = room; this.you = you; this.fx = new Effects(world, this.app.q); this.fx.onShell = p => this.app.audio.tone(rnd(4200, 5600), .07, .025, { pos: p, type: 'triangle' });
+    this.fx?.dispose(); this.world = world; this.room = room; this.you = you; this.fx = new Effects(world, this.app.q); this.fx.onShell = p => this.app.audio.tone(rnd(4200, 5600), .07, .025, { pos: p, type: 'triangle' });
     this.ents.clear(); for (const n of this.nades.values()) n.parent?.remove(n); this.nades.clear(); this.alive = false; this.state = room.state; this.endAt = performance.now() / 1000 + room.left; this.scores = room.scores; this.pts = room.pts; this.me = null; this.killer = null; this.off = null;
     for (const p of room.players) this.join(p); for (const s of room.smokes || []) this.fx.smoke(new V3(s[0], s[1], s[2]), s[3]); this.app.vm.attach(world); this.app.vm.setLook(this.app.S.look); this.alive0 = false; this.orbit = null; if (room.mode === 'br') this.br = new Royale(this, room); this.app.ui.hud(this); this.deadAt = performance.now() / 1000; this.view = this.app.spot(world.map.id);
   }

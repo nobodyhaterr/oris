@@ -121,8 +121,10 @@ ZIP = {}                                     # chemin -> (version, contenu compr
 
 async def static(path, hd):
     """Réponse complète pour un fichier : version (ETag), cache du navigateur et compression."""
-    m = re.fullmatch(r"/maps/(\w+)\.json", path)
+    m, packed = re.fullmatch(r"/maps/(\w+)\.json", path), False
     f = os.path.normpath(os.path.join(PUBLIC, "index.html" if path == "/" else path.lstrip("/")))
+    if f.endswith(".bin") and not os.path.isfile(f):
+        f, packed = f + ".gz", True          # déjà compressé sur le disque : aucun calcul pour le serveur
     if m and m[1] in MAPS:
         ext, tag, read = ".json", f"m{MAP_TAG}", lambda: json.dumps(MAPS[m[1]], separators=(",", ":")).encode()
     elif f.startswith(PUBLIC + os.sep) and os.path.isfile(f):
@@ -139,8 +141,14 @@ async def static(path, hd):
     top = f"ETag: \"{tag}\"\r\nCache-Control: {keep}\r\nVary: Accept-Encoding\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n"
     if tag in hd.get("if-none-match", ""):
         return f"HTTP/1.1 304 Not Modified\r\n{top}\r\n".encode()
-    kind = KINDS.get(ext) or mimetypes.guess_type(f)[0] or "application/octet-stream"
-    if ext in (".js", ".css", ".html", ".json", ".bin") and "gzip" in hd.get("accept-encoding", ""):
+    kind = "application/octet-stream" if packed else KINDS.get(ext) or mimetypes.guess_type(f)[0] or "application/octet-stream"
+    if packed:
+        body = read()
+        if "gzip" in hd.get("accept-encoding", ""):
+            top += "Content-Encoding: gzip\r\n"
+        else:
+            body = gzip.decompress(body)
+    elif ext in (".js", ".css", ".html", ".json", ".bin") and "gzip" in hd.get("accept-encoding", ""):
         if ZIP.get(path, ("",))[0] != tag:   # hors de la boucle de jeu : la partie en cours ne saccade pas
             ZIP[path] = (tag, await asyncio.to_thread(lambda: gzip.compress(read(), 6)))
         body, top = ZIP[path][1], top + "Content-Encoding: gzip\r\n"

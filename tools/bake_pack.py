@@ -1,5 +1,5 @@
 """Range la lumière calculée par bake.c : images .webp (racine carrée) et fichier .bin (objets, volume de sondes)."""
-import json, os, struct, sys
+import gzip, json, os, struct, sys
 import numpy as np
 from PIL import Image
 
@@ -21,4 +21,7 @@ for _ in range(6):
 vk = scale(vo[:, :3].max(1)); v = np.zeros((G, 14), np.uint8); v[:, :3] = enc(vo[:, :3], vk); q = (v[:, :3] / 255.) ** 2 * vk
 for e in range(3): v[:, 3 + e * 3:6 + e * 3] = np.clip((vo[:, 3 + e * 3:6 + e * 3] / np.maximum(q, 1e-4) / 2 + 1) * 127.5, 0, 255)
 v[:, 12:] = np.clip(vo[:, 12:], 0, 1) * 255; h = json.dumps({"hash": hsh, "k": k, "pk": pk, "vk": vk, "nv": nv, "vol0": vol}, separators=(",", ":")).encode()
-open(out + ".bin", "wb").write(struct.pack("<I", len(h)) + h + p.tobytes() + v.tobytes()); print("  max", round(k, 2), round(pk, 2), round(vk, 2), *(f"{os.path.getsize(out + e) // 1024} ko" for e in (".webp", "_s.webp", ".bin")), f"points éclairés {used.mean():.0%}, sommets enfermés {bad.mean():.0%}")
+v = np.moveaxis(np.diff(v.reshape(vol[8], vol[7], vol[6], 14).astype(np.int16), axis=2, prepend=0).astype(np.uint8), 3, 0)   # par grandeur, en différences
+with open(out + ".bin.gz", "wb") as f, gzip.GzipFile("", "wb", 9, f, 0) as z:                                             # servi tel quel, déjà compressé
+    z.write(struct.pack("<I", len(h)) + h + p.tobytes() + v.tobytes())
+print("  max", round(k, 2), round(pk, 2), round(vk, 2), *(f"{os.path.getsize(out + e) // 1024} ko" for e in (".webp", "_s.webp", ".bin.gz")), f"points éclairés {used.mean():.0%}, sommets enfermés {bad.mean():.0%}")
