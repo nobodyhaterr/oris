@@ -22,6 +22,7 @@ const MECH = {
   m4: ['m4_out', 'm4_in', 'm4_bolt', 1], ak47: ['ak_out', 'ak_in', 'ak_bolt', 1], mp5: ['smg_out', 'smg_in', 'smg_bolt', 1.06], m249: ['m4_out', 'ak_in', 'ak_bolt', .84], m24: ['sn_out', 'sn_in', 'sn_bolt', 1], m870: ['', 'sg_shell', 'sg_pump', 1],
   glock: ['glk_out', 'glk_in', 'glk_bolt', 1], deagle: ['pis_out', 'pis_in', 'pis_bolt', .88], m1911: ['pis_out', 'pis_in', 'pis_bolt', 1], scar: ['m4_out', 'm4_in', 'ak_bolt', .93], svd: ['ak_out', 'ak_in', 'ak_bolt', .92], benelli: ['', 'sg_shell2', 'sg_pump', 1.05], therm: ['sn_out', 'sn_in', 'sn_bolt', .9],
 };
+const LOUD = .2;                                       // niveau moyen des musiques de danse
 const PISTOLS = ['glock', 'deagle', 'm1911'], GROUND = { corrugated: 'metal', panel: 'metal', cloth: 'sand', rock: 'concrete', water: 'wet', roof: 'concrete' };
 
 export class Audio {
@@ -127,10 +128,20 @@ export class Audio {
   cap(good) { const n = good ? [392, 523, 659] : [440, 349, 262]; n.forEach((f, i) => this.tone(f, .28, .12, { type: 'triangle', at: i * .11, wet: .5 })); }
   pin(pos) { this.tone(2900, .1, .1, { pos, type: 'triangle' }); this.click(3000, .3, .03); }
 
+  // Boucle d'une danse : le fichier déposé dans public/mus s'il existe, ramené au volume du jeu et limité à une minute. Sinon, la musique du jeu.
+  async track(id) {
+    const c = this.ctx, f = this.songs?.[id]; if (f) try {
+      const r = await fetch('/mus/' + encodeURIComponent(f)); if (!r.ok) throw Error(r.status); const s = await c.decodeAudioData(await r.arrayBuffer()), cut = s.duration > 60, n = cut ? 60 * s.sampleRate : s.length, b = c.createBuffer(1, n, s.sampleRate), o = b.getChannelData(0), m = s.numberOfChannels;
+      for (let k = 0; k < m; k++) { const a = s.getChannelData(k); for (let i = 0; i < n; i++) o[i] += a[i] / m; } let q = 0, p = 0; for (let i = 0; i < n; i++) { q += o[i] * o[i]; p = Math.max(p, Math.abs(o[i])); }
+      const v = Math.min(LOUD / Math.sqrt(q / n || 1), 1 / (p || 1)), e = cut ? s.sampleRate * .02 : 0; for (let i = 0; i < n; i++) o[i] *= v * (e ? Math.min(1, i / e, (n - 1 - i) / e) : 1); return b;
+    } catch (x) { console.warn('Musique illisible : ' + f, x); }
+    return renderTrack(id, c.sampleRate);
+  }
+
   // Musique d'une danse, jouée depuis le danseur. `since` : secondes écoulées depuis son début, pour rester calé sur les gestes.
   music(id, pos, since) {
     if (!this.ctx) return null; const c = this.ctx, t0 = c.currentTime - since, h = { stop: () => { h.off = true; if (!h.g) return; h.g.gain.setTargetAtTime(0, c.currentTime, .06); h.s.stop(c.currentTime + .4); } };
-    ((this.tracks ||= {})[id] ||= renderTrack(id, c.sampleRate)).then(b => { if (h.off) return; const s = h.s = c.createBufferSource(), g = h.g = this.out(pos, .75, 3.2, false, .12); s.buffer = b; s.loop = true; s.connect(g); s.start(c.currentTime + .01, (c.currentTime + .01 - t0) % b.duration); }, e => console.error(e)); return h;
+    ((this.tracks ||= {})[id] ||= this.track(id)).then(b => { if (h.off) return; const s = h.s = c.createBufferSource(), g = h.g = this.out(pos, .75, 3.2, false, .12); s.buffer = b; s.loop = true; s.connect(g); s.start(c.currentTime + .01, (c.currentTime + .01 - t0) % b.duration); }, e => console.error(e)); return h;
   }
 
   // Souffle continu (chute, turbines, orage) : créé au besoin, volume et timbre suivis en douceur.

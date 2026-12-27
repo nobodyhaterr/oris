@@ -14,6 +14,8 @@ import os
 import re
 import socket
 import sys
+import unicodedata
+import urllib.parse
 import urllib.request
 import webbrowser
 
@@ -48,11 +50,25 @@ def lan_ips():
         return sorted(i for i in ips if not i.startswith("127."))
 
 
+# Musiques déposées dans public/mus, une par danse. Sans fichier, le jeu garde sa propre musique.
+SONGS = {"floss": "floss", "fresh": "fresh", "billy": "billy", "billybounce": "billy", "justice": "justice", "orangejustice": "justice", "hips": "hips", "dehanche": "hips", "rage": "rage"}
+
+
+def songs():
+    out, d = {}, os.path.join(PUBLIC, "mus")
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else ():
+        a, ext = os.path.splitext(f)
+        k = SONGS.get(re.sub("[^a-z]", "", unicodedata.normalize("NFD", a.lower())))
+        if k and ext.lower() in (".mp3", ".m4a", ".ogg", ".wav") and os.path.getsize(os.path.join(d, f)) < 12e6:
+            out.setdefault(k, f)
+    return out
+
+
 async def play(sock, port):
     p = Player("Recrue", sock)
     sock.send({"t": "hello", "id": p.id, "weapons": WEAPONS, "modes": {k: v[0] for k, v in MODES.items()},
                "maps": [{"id": m["id"], "name": m["name"], "desc": m["desc"], "br": m.get("br", 0)} for m in MAPS.values()],
-               "urls": [f"http://{i}:{port}" for i in lan_ips()]})
+               "songs": songs(), "urls": [f"http://{i}:{port}" for i in lan_ips()]})
     sock.send(rooms_msg())
     LOBBY.add(p)
     budget, at = 240.0, now()
@@ -170,7 +186,7 @@ async def client(reader, writer):
             if s:
                 s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             return await play(Socket(reader, writer), port)
-        path = path.split("?")[0]
+        path = urllib.parse.unquote(path.split("?")[0])
         if method != "GET":
             out = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         else:
