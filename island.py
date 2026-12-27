@@ -843,7 +843,7 @@ def country(g):
     g.move(198, 28); radio(g); g.move()
     g.tower(154, 86, 171, 102, 5, "#b7a58c"); g.house(176, 86, 190, 98, 2, "brick", "#cbb8a4", "w", h=3.4, flat=True); g.house(154, 108, 168, 120, 2, "plaster", "#d9cbb4", "e", h=3.4, flat=True); g.house(176, 106, 190, 118, 1, "brick", "#c9a68c", "w", h=3.4, flat=True)
     y = g.y(104, 2)                                              # cabane de la clairière et poste forestier
-    g.house(98, -4, 107, 4, 1, "wood", "#a8814f", "e", "#4f5b46", h=2.9); g.house(182, -112, 192, -103, 2, "wood", "#8f6c44", "s", "#4f5b46", h=2.9); g.house(44, 100, 53, 109, 1, "wood", "#9a7345", "n", "#5b4636", h=2.9)
+    g.house(98, -4, 107, 4, 1, "wood", "#a8814f", "e", "#4f5b46", h=2.9); g.house(160, -110, 170, -101, 2, "wood", "#8f6c44", "s", "#4f5b46", h=2.9); g.house(44, 100, 53, 109, 1, "wood", "#9a7345", "n", "#5b4636", h=2.9)
     r = g.rng
     woods = ((lambda x, z: smooth(108, 126, x) * smooth(-14, -30, z), (100, 225, -145, -8), 230, 1.5), (lambda x, z: smooth(30, 38, x) * smooth(80, 70, x) * smooth(66, 80, z), (28, 84, 60, 140), 62, 1.6),
              (lambda x, z: smooth(74, 86, x) * smooth(6, -4, abs(z + 8) - 16), (72, 185, -36, 24), 58, 1.9), (lambda x, z: .5, (-150, 230, -150, 145), 78, 2.4))
