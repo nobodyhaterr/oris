@@ -18,9 +18,13 @@ def flat(s):
     return "".join(c for c in unicodedata.normalize("NFKD", s).lower() if c.isalnum())
 
 
+def owner(p):
+    return flat(p.name) == NAME
+
+
 def asks(p, s):
     """Le message est-il le mot de passe du panneau ? Vrai : il ne part pas dans le chat."""
-    if not isinstance(s, str) or flat(p.name) != NAME or s.strip().lower().lstrip("/") != WORD:
+    if not isinstance(s, str) or not owner(p) or s.strip().lower().lstrip("/") != WORD:
         return False
     p.adm = True
     p.send({"t": "adm", "ch": sorted(p.ch)})

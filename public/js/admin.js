@@ -16,6 +16,7 @@ export class Admin {
   }
   get amm() { return this.ch.has('amm'); }
   // Réponse du serveur : droits accordés, ou options changées.
+  off() { if (this.show) this.toggle(false); this.ok = false; this.ch.clear(); }      // pseudo changé : plus de panneau ni de triche
   set(l) { const first = !this.ok; this.ok = true; const loc = LOC.map(q => q[0]).filter(k => this.ch.has(k)); this.ch = new Set([...l, ...loc]); if (first) { this.a.audio.ui('ok'); this.toggle(true); } else if (this.show) this.draw(); }
   send(o, v) { this.a.net.send({ t: 'adm', o, v }); }
   toggle(v = !this.show) {

@@ -98,6 +98,9 @@ async def play(sock, port):
                 sock.send({"t": "pong", "c": m.get("c"), "n": round(now(), 3)})
             elif k == "me":
                 p.name = clean(m.get("name", ""), 16) or "Recrue"
+                if p.adm and not admin.owner(p):                    # autre pseudo : le panneau secret se referme
+                    p.adm, p.ch = False, set()
+                    sock.send({"t": "adm", "off": 1})
                 p.set_look(m.get("look"))
                 p.set_loadout(m.get("lo"))
                 p.set_card(m.get("sk"), m.get("cd"))

@@ -77,7 +77,7 @@ const waiting = [];
 async function message(m) {
   if (m.t === 'hello') { app.W = { ...m.weapons, ...ITEMS }; app.maps = m.maps; app.modes = m.modes; app.urls = m.urls; app.audio.songs = m.songs || {}; app.audio.song(app.state === 'menu'); app.ui.ready(); }
   else if (m.t === 'rooms') app.ui.rooms(m.rooms); else if (m.t === 'err') { app.ui.toast(m.s); if (app.state === 'menu') app.input.unlock(); } else if (m.t === 'pong') app.ping = Math.round(performance.now() - m.c);
-  else if (m.t === 'adm') app.adm.set(m.ch); else if (m.t === 'joined') enter(m.room, m.you); else if (m.t === 'round') enter(m.room, app.game.you);
+  else if (m.t === 'adm') m.off ? app.adm.off() : app.adm.set(m.ch); else if (m.t === 'joined') enter(m.room, m.you); else if (m.t === 'round') enter(m.room, app.game.you);
   else if (app.state === 'loading') waiting.push(m); else if (app.state === 'game') app.game.on(m);
 }
 setInterval(() => net.send({ t: 'ping', c: performance.now() }), 2000);
