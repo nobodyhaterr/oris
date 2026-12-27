@@ -8,7 +8,8 @@ import { probe as light } from './light.js';
 import { flashTex } from './effects.js';
 
 const V3 = THREE.Vector3, P = Math.PI, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = v => (v = clamp(v), v * v * (3 - 2 * v)), seg = (t, a, b) => ease((t - a) / (b - a));
-const LREST = new THREE.Vector3(-.22, -.42, -.12);                 // main gauche au repos, sous le champ
+const LREST = new THREE.Vector3(-.22, -.42, -.12), KGRIP = new THREE.Vector3(-.004, .004, .012);      // poignet : le manche du couteau passe dans le creux du poing
+                 // main gauche au repos, sous le champ
 const back = v => (v = clamp(v) - 1, 1 + 2.1 * v * v * v + 1.1 * v * v);                // arrive avec un petit dépassement, puis se pose
 const E = new THREE.Euler(), Q1 = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), M = new THREE.Matrix4(), YAX = new V3(0, 1, 0), XAX = new V3(1, 0, 0);
 
@@ -70,7 +71,7 @@ export class ViewModel {
       rel = n * seg(t, 1.8, 2.3) * (1 - seg(t, 3.4, 3.9));             // la main gauche lâche la garde pendant que l'arme montre son flanc droit
     }
     if (I.knife && this.ins > .002) {
-      const n = this.ins, t = this.insp || 4.2, a = seg(t, .05, .65), c = seg(t, 2.45, 3.05) * (1 - seg(t, 3.5, 4.15)), K = [.12 + c * .32, 1.48 - c * .22, 0], O = [.025, -.08 + c * .015, -.32 - c * .02];
+      const n = this.ins, t = this.insp || 4.2, a = seg(t, .05, .65), c = seg(t, 2.45, 3.05) * (1 - seg(t, 3.5, 4.15)), K = [-.12 - c * .3, 1.48 - c * .22, P], O = [.03, -.06 + c * .015, -.33 - c * .02];
       twirl = (P * 2 * ease(clamp((t - 1.35) / .85)) + c * P / 2) * a;               // la lame tourne entre les doigts, la main ne bouge pas
       const m = n * a; rot.x = rot.x * (1 - m) + (K[0] + 1.16 * 0) * m; rot.y = rot.y * (1 - m) + K[1] * m; rot.z = rot.z * (1 - m) + K[2] * m; off.x = off.x * (1 - m) + O[0] * m; off.y = off.y * (1 - m) + (O[1] + Math.sin(t * 2.2) * .004) * m; off.z = off.z * (1 - m) + O[2] * m;
       rot.x += (1 - m) * 1.16; rot.y += (1 - m) * 1.02;
@@ -101,7 +102,7 @@ export class ViewModel {
     for (const a of this.arms) {
       const s = a.s, left = s < 0, hq = Q2; let p, w = [.031, -.004, .080], name = 'tir', to = null, tk = 0;
       if (!left) {
-        p = new V3(0, knife || held ? 0 : -.044, knife || held ? 0 : .013); hq.setFromEuler(E.set(knife ? -1.1 : held ? -.2 : .26, .10, 0, 'XYZ')); if (knife) { name = 'poing'; w = [.030, .004, .078]; } else if (held) name = 'grip'; else if (I.bow) name = 'grip'; else if (this.ready > 0) name = 'tir';
+        p = knife ? KGRIP.clone() : new V3(0, held ? 0 : -.044, held ? 0 : .013); hq.setFromEuler(E.set(knife ? -P / 2 : held ? -.2 : .26, knife ? 0 : .10, 0, 'XYZ')); if (knife) { name = 'couteau'; w = [.030, .004, .078]; } else if (held) name = 'grip'; else if (I.bow) name = 'grip'; else if (this.ready > 0) name = 'tir';
         if (trig) { p.lerp(trig.p, trig.k); to = 'charg'; tk = trig.k; }
       } else {
         p = hold; const off2 = (knife || held) && !(thr > 0) || rel > .7; H.show(a, !off2); if (off2) continue;
