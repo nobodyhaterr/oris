@@ -28,6 +28,7 @@ const YAX = new V3(0, 1, 0), XAX = new V3(1, 0, 0);
 // Mains de soutien, dans le repère de l'arme (y : côté de l'index, z : vers le poignet) : sous le garde-main, puis sur le chargeur.
 const grip = (y, z) => { const x = new V3().crossVectors(y, z).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new V3().crossVectors(z.normalize(), x), z)); };
 export const UNDER = grip(new V3(0, .05, -1), new V3(-.86, -.40, .30)), ONMAG = grip(new V3(0, 1, 0), new V3(-.62, -.25, .74));
+const BAR = [1, -1].map(s => grip(new V3(-s, .06, -.12), new V3(s * .12, .22, 1)));          // guidon de la moto
 
 // Oriente un os (repos : pointe vers -y) de `from` vers `to`, `pole` fixant le côté -z.
 function aim(bone, from, to, pole, parentQ) {
@@ -133,7 +134,7 @@ export class Soldier {
         w.copy(a2).applyQuaternion(gr.quaternion).add(gr.position); hq2.premultiply(gr.quaternion); w.add(a3.set(s * .03, -.008, .066).applyQuaternion(hq2));
       } else { w.set(s * .27, -.42, -.12).applyQuaternion(cq).add(sh); hq2.copy(cq).multiply(q1.setFromEuler(e1.set(Q, 0, 0))); }
       if (FH > .01) { a2.set(s * (F * .42 + H * .1), F * .26 + H * .46, F * .06 - H * .06).applyQuaternion(cq).add(sh); w.lerp(a2, FH); hq2.slerp(q1.copy(cq), FH); this.gunRoot.visible = FH < .5; }
-      if (rd && (rd.drv || rd.k === 'planche')) { this.gunRoot.visible = false; const t = o.steer || 0; if (rd.k === 'moto') w.set(s * .36, .885 + s * t * .02, -.36 + s * t * .11); else if (rd.k === 'buggy') w.set(s * .15, .94 + s * t * .07, -.42); else w.set(i ? .2 + t * .1 : -.1 + t * .1, 1.18 + Math.sin(this.t * 2 + i) * .02, i ? -.62 : .6); hq2.copy(cq).multiply(q1.setFromEuler(e1.set(rd.k === 'planche' ? 0 : 1.2, 0, 0))); }
+      if (rd && (rd.drv || rd.k === 'planche')) { this.gunRoot.visible = false; const t = o.steer || 0; if (rd.k === 'moto') w.set(s * .36, .885 + s * t * .02, -.36 + s * t * .11); else if (rd.k === 'buggy') w.set(s * .15, .94 + s * t * .07, -.42); else w.set(i ? .2 + t * .1 : -.1 + t * .1, 1.18 + Math.sin(this.t * 2 + i) * .02, i ? -.62 : .6); if (rd.k === 'moto') { hq2.copy(BAR[i]); w.add(a3.set(s * .03, -.008, .05).applyQuaternion(hq2)); } else hq2.copy(cq).multiply(q1.setFromEuler(e1.set(rd.k === 'planche' ? 0 : 1.2, 0, 0))); }
       if (fall > 0) { a2.set(s * .32, i ? .28 : -.3, .06).applyQuaternion(cq).add(sh); a2.y = Math.max(.05, a2.y); w.lerp(a2, fall); }
       const pole = new V3(s * .55, -1, .35).applyQuaternion(cq), el = new V3(), end = reach(sh, w, pole, .28, .26, el).clone(); a5.copy(pole).negate().clone();
       // repos de la main : poignet vers +y, soit une rotation de -90° autour de x ; l'avant-bras suit la main, le bras à moitié
