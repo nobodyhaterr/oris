@@ -65,7 +65,7 @@ export class Sites {
 
   // ---- début de manche, ou arrivée en cours de partie ---------------------------------------
   load(b) {
-    const now = T(); let was = false; for (const m of this.w.land) for (const r of m.userData.works || []) if (r[3]) { m.geometry.index.array.set(r[3], r[1]); r[3] = null; m.geometry.index.needsUpdate = was = true; }
+    const now = T(); const was = this.w.lots.mend();
     for (const f of this.falls) this.drop(f); this.falls = []; for (const o of this.ruins) { o.removeFromParent(); o.geometry.dispose(); } this.ruins = []; this.down.clear(); this.w.physics.mend(); this.w.occ.mend(); for (const c of this.br.boxes) c.lost = false; for (const l of this.br.lifts) l.visible = true; for (const o of this.beam || []) o.visible = true;
     for (const [i, h] of b.dn || []) this.fell(i, h, true); if (was || this.down.size) this.w.bakeShadow(); if (b.tn) this.leg = b.tn; this.old = this.pose = null; this.view = this.watch.map(() => ({ till: 0, own: null })); for (const [i, d, own] of b.wo || []) this.view[i] = { till: now + d, own }; this.spots = this.cap = null;
   }
@@ -74,12 +74,10 @@ export class Sites {
   fell(i, heap, quiet) {
     if (this.down.has(i)) return; const W = this.works[i], [a, b, c, d, e, f] = W.v, w = this.w, now = T(), g = this.g, bridge = W.k === 'bridge' || W.k === 'rail'; this.down.add(i);
     const high = e - b, N = this.a.q.low ? 2 : 4, lv = Math.max(1, Math.min(this.a.q.low ? 3 : 6, Math.round(high / 7))), long = d - a > f - c, parts = new Map(), pick = bridge ? (x, y, z) => Math.floor(clamp(long ? (x - a) / (d - a) : (z - c) / (f - c), 0, .999) * 6) : (x, y, z) => (Math.floor(clamp((y - b) / high, 0, .999) * lv)) * 4 + (N === 4 ? (x > (a + d) / 2) + 2 * (z > (c + f) / 2) : +(x > (a + d) / 2));
-    for (const m of w.land) for (const r of m.userData.works || []) {
-      if (r[0] !== i) continue; const I = m.geometry.index, n = r[2] - r[1], old = r[3] = I.array.slice(r[1], r[2]), P = m.geometry.attributes.position.array;
-      if (!quiet) { const by = new Map(); for (let j = 0; j < n; j += 3) { const u = old[j] * 3, v = old[j + 1] * 3, q = old[j + 2] * 3, k = pick((P[u] + P[v] + P[q]) / 3, (P[u + 1] + P[v + 1] + P[q + 1]) / 3, (P[u + 2] + P[v + 2] + P[q + 2]) / 3); (by.get(k) || by.set(k, []).get(k)).push(old[j], old[j + 1], old[j + 2]); }
-        for (const [k, l] of by) { const G = new THREE.BufferGeometry(); for (const [s, q] of Object.entries(m.geometry.attributes)) G.setAttribute(s, q); G.setIndex(l); const o = new THREE.Mesh(G, m.material); o.frustumCulled = false; o.receiveShadow = m.receiveShadow; (parts.get(k) || parts.set(k, new THREE.Group()).get(k)).add(o); } }
-      I.array.fill(old[0], r[1], r[2]); I.needsUpdate = true;
-    }
+    if (!quiet) for (const { I, C, o: m } of w.lots.pieces(i)) {
+      const by = new Map(); for (let j = 0; j < I.length; j += 3) { const k = pick(C[j], C[j + 1], C[j + 2]); (by.get(k) || by.set(k, []).get(k)).push(I[j], I[j + 1], I[j + 2]); }
+      for (const [k, l] of by) { const G = new THREE.BufferGeometry(); for (const [s, q] of Object.entries(m.geometry.attributes)) G.setAttribute(s, q); G.setIndex(l); const o = new THREE.Mesh(G, m.material); o.frustumCulled = false; o.receiveShadow = m.receiveShadow; (parts.get(k) || parts.set(k, new THREE.Group()).get(k)).add(o); }
+    } w.lots.cut(i, true);
     w.physics.fell(W.b[0], W.b[1], heap); w.occ.fell(W.b[0], W.b[1]);
     for (const q of this.br.boxes) if (q.x > a && q.x < d && q.z > c && q.z < f && q.y > b - 1 && q.y < e + 1) q.lost = true; this.br.refAt = 0;
     for (const [k, l] of (this.map.lifts || []).entries()) if (this.dead(l)) this.br.lifts[k].visible = false; for (const o of this.beam || []) if (o.position.x > a && o.position.x < d && o.position.z > c && o.position.z < f) o.visible = false;

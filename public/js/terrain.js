@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { noiseMap, scaleOf } from './textures.js';
 import { IBL } from './light.js';
 
-const LAY = ['grass', 'sand', 'snow', 'gravel', 'cliff', 'asphalt', 'dirt', 'paving'], PART = 24;      // 24 cases par morceau : 60 m
+const LAY = ['grass', 'sand', 'snow', 'gravel', 'cliff', 'asphalt', 'dirt', 'paving'], PART = 16;      // 16 cases par morceau : 40 m
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // Toutes les matières du sol dans deux textures empilées : une seule passe, sans dépasser la limite de textures.
@@ -55,7 +55,7 @@ export const terrain = {
   },
 
   build(W, bake) {
-    const R = W.physics.relief, { n, m, s, hx, hz, raw } = R, z = W.map.relief.z, mat = this.material(W), dk = Math.sqrt(W.sky.open * .7) * 255; W.disposables.push(mat); W.solM = [];
+    const R = W.physics.relief, { n, m, s, hx, hz, raw } = R, z = W.map.relief.z, mat = this.material(W), dk = Math.sqrt(W.sky.open * .7) * 255; W.disposables.push(mat); const PP = [], NN = [], KK = [], BB = [], parts = []; let base = 0;
     for (let J = 0; J < m - 1; J += PART) for (let I = 0; I < n - 1; I += PART) {
       const w = Math.min(PART, n - 1 - I) + 1, d = Math.min(PART, m - 1 - J) + 1, p = new Float32Array(w * d * 3), N = new Int8Array(w * d * 4), k = new Uint8Array(w * d * 4), b = new Uint8Array(w * d * 4), X = []; let top = -9;
       for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) {
@@ -64,9 +64,10 @@ export const terrain = {
         if (i < w - 1 && j < d - 1 && !R.void((I + i + .5) * s - hx, (J + j + .5) * s - hz, R.holes)) X.push(q, q + w, q + 1, q + 1, q + w, q + w + 1);
       }
       if (top < W.map.water - 2.5) continue;
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); g.setAttribute('kw', new THREE.BufferAttribute(k, 4, true)); g.setAttribute('bake', new THREE.BufferAttribute(b, 4, true)); g.setIndex(X);
-      const o = new THREE.Mesh(g, mat); o.name = '~sol'; o.userData.cast = true; o.receiveShadow = true; o.matrixAutoUpdate = false; W.scene.add(o); W.land.push(o); W.solM.push(o); W.disposables.push(g);
+      const x0 = I * s - hx, z0 = J * s - hz; let low = 1e9; for (let i = 1; i < p.length; i += 3) low = Math.min(low, p[i]); const l = X.map(v => v + base); parts.push({ box: [x0, low, z0, x0 + (w - 1) * s, top, z0 + (d - 1) * s], i: [l, l, l] }); PP.push(p); NN.push(N); KK.push(k); BB.push(b); base += w * d;
     }
+    const join = (l, T) => { const o = new T(l.reduce((n, a) => n + a.length, 0)); let i = 0; for (const a of l) { o.set(a, i); i += a.length; } return o; };
+    W.lots.add('~sol', mat, { position: [join(PP, Float32Array), 3], normal: [join(NN, Int8Array), 4, true], kw: [join(KK, Uint8Array), 4, true], bake: [join(BB, Uint8Array), 4, true] }, base, parts, { order: 1 });
     this.water(W); this.crater(W); W.gn = null;
   },
 
@@ -136,5 +137,5 @@ export const terrain = {
   },
 
   // Changement de qualité en jeu.
-  restyle(W) { const m = this.material(W); W.disposables.push(m); for (const o of W.solM) o.material = m; W.scene.remove(W.sea); this.water(W); },
+  restyle(W) { const m = this.material(W); W.disposables.push(m); W.lots.skin('~sol', m); W.scene.remove(W.sea); this.water(W); },
 };

@@ -55,7 +55,7 @@ const tune = {
 addEventListener('resize', resize);
 // L'œil s'habitue : l'image s'éclaircit peu à peu à l'intérieur.
 function render(scene, vm, dt = .016) {
-  R.info.reset(); const w = app.world, o = w.sky.open, p = app.state === 'game' ? app.game.pv : null, l = p ? (p[0] + p[1] + p[2]) / 3 : o, want = Math.max(.9, Math.min(w.map.br ? 2.5 : 1.9, (o / (l * .88 + o * .12)) ** (w.map.br ? .5 : .38))) * (app.state === 'game' && app.game.therm ? .7 : 1); post.eye += (want - post.eye) * Math.min(1, dt * 1.6);
+  R.info.reset(); const w = app.world, o = w.sky.open, p = app.state === 'game' ? app.game.pv : null, l = p ? (p[0] + p[1] + p[2]) / 3 : o, want = Math.max(.9, Math.min(w.map.br ? 2.5 : 1.9, (o / (l * .88 + o * .12)) ** (w.map.br ? .6 : .38))) * (app.state === 'game' && app.game.therm ? .7 : 1); post.eye += (want - post.eye) * Math.min(1, dt * 1.6);
   const ex = R.toneMappingExposure = w.sky.exposure * post.eye; if (app.q.samples) { post.render(w, app.cam, vm ? app.vm : null, ex, performance.now() / 1000); return; } R.setRenderTarget(null); R.clear(); R.render(scene, app.cam); if (vm) { R.clearDepth(); R.render(app.vm.scene, app.vm.cam); }
 }
 

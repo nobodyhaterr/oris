@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Physics } from './physics.js';
 import { PropKit } from './props.js';
 import { pbr, preload, scaleOf, noiseMap } from './textures.js';
-import { weldGeometry } from './quality.js';
+import { Lots, Grow, split, pack } from './lots.js';
 import { land } from './light.js';
 import { horizon } from './horizon.js';
 import { terrain } from './terrain.js';
@@ -55,7 +55,7 @@ export class World {
   constructor(renderer, map, opt) {
     this.renderer = renderer; this.map = map; this.opt = opt;
     this.scene = new THREE.Scene(); this.physics = new Physics(map); this.sky = SKIES[map.sky];
-    this.buf = new Map(); this.disposables = []; this.land = []; this.cache = null; this.charts = []; this.nv = 0;
+    this.buf = new Map(); this.disposables = []; this.land = []; this.lots = new Lots(this); this.cache = null; this.charts = []; this.nv = 0;
     this.sunDir = new THREE.Vector3(...this.sky.sun).normalize();
     // murs pleins seulement : sert à ne pas dessiner les soldats entièrement cachés
     this.occ = new Physics({ hx: map.hx, hz: map.hz, boxes: [...map.boxes.map(b => (b[9] & 3) === 3 && b[7] !== 'glass' && b[4] > .5 && Math.max(b[3], b[5]) > .7 ? b : null), ...map.props.filter(p => p.k === 'container' && !p.hollow).map(p => [p.x, p.y, p.z, 2.4, 2.6, 6, p.r, 'metal', '', 3])] });
@@ -72,7 +72,7 @@ export class World {
 
   // Lumière précalculée (tools/bake.mjs) : image pour les surfaces planes, valeurs par sommet pour les objets, volume de sondes pour les soldats.
   async fetchLight(id) {
-    this.U = { uLm: { value: null }, uSunMap: { value: null }, uLk: { value: 1 }, uBk: { value: 1 }, uOpen: { value: 1 / this.sky.open }, uLift: { value: this.map.relief ? this.sky.open * .32 : 1e-4 }, uFloor: { value: this.sky.open * (this.map.sky === 'night' ? .55 : .03) }, uNoise: { value: noiseMap() }, uTime: { value: 0 }, uIce: { value: new THREE.Vector4(...(this.map.ice || [0, 0, 1, 1])) }, uDom: { value: new THREE.Vector3(this.sunDir.x * .35, .7, this.sunDir.z * .35) } };
+    this.U = { uLm: { value: null }, uSunMap: { value: null }, uLk: { value: 1 }, uBk: { value: 1 }, uOpen: { value: 1 / this.sky.open }, uLift: { value: this.map.relief ? this.sky.open * .5 : 1e-4 }, uFloor: { value: this.sky.open * (this.map.sky === 'night' ? .55 : .03) }, uNoise: { value: noiseMap() }, uTime: { value: 0 }, uIce: { value: new THREE.Vector4(...(this.map.ice || [0, 0, 1, 1])) }, uDom: { value: new THREE.Vector3(this.sunDir.x * .35, .7, this.sunDir.z * .35) } };
     try {
       const [b, lm, sm] = await Promise.all([fetch(`/lm/${id}.bin`).then(r => { if (!r.ok) throw new Error('lumière absente'); return r.arrayBuffer(); }), image(`/lm/${id}.webp`), image(`/lm/${id}_s.webp`)]), d = new DataView(b), n = d.getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); let o = 4 + n;
       this.L = { ...h, prop: new Uint8Array(b, o, h.nv * 4), vol: new Uint8Array(b, o + h.nv * 4) }; this.U.uLm.value = lm; this.U.uSunMap.value = sm; this.U.uLk.value = h.k; this.U.uBk.value = h.pk; this.disposables.push(lm, sm);
@@ -105,7 +105,7 @@ export class World {
     sh.mapSize.set(size, size); sh.autoUpdate = false; sh.needsUpdate = true; for (const m of this.land) m.castShadow = m.userData.cast;
     const hide = this.scene.children.filter(o => o.visible && o.userData.moving); for (const o of hide) o.visible = false;
     const t = new THREE.WebGLRenderTarget(1, 1), c = new THREE.PerspectiveCamera(1, 1, .01, .02), en = R.shadowMap.enabled, old = R.getRenderTarget(); c.position.y = 900; c.updateMatrixWorld();
-    R.shadowMap.enabled = true; R.setRenderTarget(t); R.render(this.scene, c); R.setRenderTarget(old); t.dispose(); R.shadowMap.enabled = en; for (const o of hide) o.visible = true; for (const m of this.land) m.castShadow = false;
+    this.lots.full = true; R.shadowMap.enabled = true; R.setRenderTarget(t); R.render(this.scene, c); R.setRenderTarget(old); this.lots.full = false; t.dispose(); R.shadowMap.enabled = en; for (const o of hide) o.visible = true; for (const m of this.land) m.castShadow = false;
     const k = new THREE.WebGLRenderTarget(size, size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); R.initRenderTarget(k); this.blit(sh.map, k); this.cache = k; this.moving(this.opt.dyn);
   }
   moving(v) { if (!this.cache) return; const sh = this.sun.shadow; if (sh.autoUpdate && !v) this.blit(this.cache, sh.map); sh.autoUpdate = !!v; }
@@ -113,11 +113,13 @@ export class World {
   // Change de niveau de qualité sans recharger la map.
   async restyle(opt) {
     this.opt = opt; await Promise.all([preload(this.used, opt.tex, !!opt.cheap), this.skyImage(), this.map.relief && terrain.load(this)]); if (this.opt !== opt || this.gone) return; if (this.map.relief) terrain.restyle(this);
-    for (const m of this.land) if (m.name[0] !== '~') { const old = m.material; m.material = this.material(m.name); const i = this.disposables.indexOf(old); if (i >= 0) this.disposables.splice(i, 1); old.dispose(); this.disposables.push(m.material); }
+    for (const { name, a } of this.lots.l) if (name[0] !== '~') { const old = a.o.material, m = this.material(name), i = this.disposables.indexOf(old); this.lots.skin(name, m); if (i >= 0) this.disposables.splice(i, 1); old.dispose(); this.disposables.push(m); }
     this.bakeShadow();
   }
 
-  bucket(m) { return this.buf.get(m) || this.buf.set(m, { p: [], n: [], u: [], c: [], l: [], q: [], v: [] }).get(m); }
+  // p : positions, n : normales, u : matière, c : couleur, l : surface éclairée, q : place dans cette surface, v : sommet éclairé.
+  // seg : [début, fin, x, y, z] triangles d'un même objet ; mask : [début, fin, niveaux où ils se voient] ; far : triangles allégés (trois coins existants et niveaux).
+  bucket(m) { return this.buf.get(m) || this.buf.set(m, { p: new Grow(Float32Array), n: new Grow(Float32Array), u: new Grow(Float32Array), c: new Grow(Float32Array), l: new Grow(Int32Array), q: new Grow(Float32Array), v: new Grow(Int32Array), far: new Grow(Int32Array), seg: [], mask: [] }).get(m); }
 
   // Surface plane à éclairer : origine, axes, normale, taille en points dans l'image de lumière.
   chart(o, a, e, n, L, H, dens) { const c = { o, a, e, n, w: Math.max(2, Math.ceil(L * dens - 1e-4) + 1), h: Math.max(2, Math.ceil(H * dens - 1e-4) + 1), x: 0, y: 0 }; this.charts.push(c); return this.charts.length - 1; }
@@ -136,7 +138,8 @@ export class World {
     for (let i = 0; i < 4; i++) for (let j = 0; j < zs.length - 1; j++) { const x0 = xs[i], z0 = zs[j], w = xs[i + 1] - x0, d = zs[j + 1] - z0, mid = (i === 1 || i === 2) && (j === 1 || j === 2), o = [x0, 0, z0], a = [0, 0, d], e = [w, 0, 0]; this.quad(g, o, a, e, [0, 1, 0], white, k, x0, z0, this.chart(o, a, e, [0, 1, 0], d, w, mid ? D : D / 5)); }
     // constructions destructibles : triangles de chacune repérés pour pouvoir les retirer plus tard
     const cut = (l, one) => { const at = new Map(), end = new Map(); (map.works || []).forEach((w, k) => { const r = w[l === map.boxes ? 'b' : 'p']; if (r[1] > r[0]) { at.set(r[0], k); end.set(r[1] - 1, k); } }); let mark; l.forEach((o, i) => { if (at.has(i)) mark = new Map([...this.buf].map(([n, b]) => [n, b.l.length / 3])); one(o); if (end.has(i)) for (const [n, b] of this.buf) { const a = mark.get(n) || 0, e = b.l.length / 3; if (e > a) (b.tags ||= []).push([a, e, end.get(i)]); } }); };
-    cut(map.boxes, ([x, y, z, w, h, d, r, m, t, fl]) => { if (fl & 2) this.addBox(x, y, z, w, h, d, r, this.matName(m), t); });
+    const inside = (x, y, z) => this.physics.ray(x, y, z, 0, 1, 0, 70, true).any;           // sous un toit : invisible de loin
+    cut(map.boxes, ([x, y, z, w, h, d, r, m, t, fl]) => { if (!(fl & 2)) return; const big = Math.max(w, h, d); this.addBox(x, y, z, w, h, d, r, this.matName(m), t, this.dens, big < .7 || big < 2.6 && inside(x, y + h + .05, z) ? 3 : 7); });
     horizon.boxes(this);
     const nm = new THREE.Matrix3(), W = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), l = new THREE.Vector3(), ln = new THREE.Vector3(), lm = new THREE.Matrix3();
     const kit = new PropKit((mat, geo, local, base, tint) => {
@@ -144,6 +147,8 @@ export class World {
       const q = geo.index ? geo.toNonIndexed() : geo, P = q.attributes.position, N = q.attributes.normal, U = q.attributes.uv, b = this.bucket(this.matName(mat)), c = tone(mat, tint);
       const size = scaleOf(this.matName(mat)), scale = LEAF[mat] ? 0 : 1 / size, C = geo.type === 'CylinderGeometry' ? geo.parameters : null, cu = C && Math.max(1, Math.round(Math.PI * (C.radiusTop + C.radiusBottom) / size)), cv = C && C.height / size;
       W.multiplyMatrices(base, local); nm.getNormalMatrix(W); lm.getNormalMatrix(local);
+      // version allégée : coins déjà présents, reliés autrement
+      const T0 = b.l.length; if (geo.far) { const I = geo.index.array, at = new Map(); for (let i = 0; i < I.length; i++) if (!at.has(I[i])) at.set(I[i], T0 + i); b.mask.push([T0 / 3, (T0 + P.count) / 3, 1]); for (let i = 0; i < geo.far.length; i += 3) b.far.push(at.get(geo.far[i]), at.get(geo.far[i + 1]), at.get(geo.far[i + 2]), 6); } else if (geo.near) b.mask.push([T0 / 3, (T0 + P.count) / 3, 1]);
       for (let i = 0; i < P.count; i++) {
         l.fromBufferAttribute(P, i).applyMatrix4(local); v.fromBufferAttribute(P, i).applyMatrix4(W); n.fromBufferAttribute(N, i);
         ln.copy(n).applyMatrix3(lm); n.applyMatrix3(nm).normalize();
@@ -155,9 +160,15 @@ export class World {
     });
     kit.sky = map.sky; kit.model = (name, x, y, z, r, s, tint = '#ffffff', grey = 0) => {
       const m = model(name); if (!m) return; const c = lin(tint), [sx, sy, sz] = typeof s === 'number' ? [s, s, s] : s; W.compose(v.set(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r), l.set(sx, sy, sz)).premultiply(kit.base); nm.getNormalMatrix(W);
-      for (const q of m.parts) { const e = (q.mean[0] + q.mean[1] + q.mean[2]) / 3, [gr, gg, gb] = q.mean.map(v => 1 + (Math.min(4, e / v) - 1) * grey), b = this.bucket('@' + q.id), V = [], M = [], base = this.nv; b.metal = q.metal; b.alpha = q.alpha; for (let i = 0; i < q.nv; i++) { V.push(new THREE.Vector3().fromArray(q.P, i * 3).applyMatrix4(W)); M.push(new THREE.Vector3().fromArray(q.N, i * 3).applyMatrix3(nm).normalize()); } this.nv += q.nv; for (const i of q.I) { b.p.push(V[i].x, V[i].y, V[i].z); b.n.push(M[i].x, M[i].y, M[i].z); b.c.push(c.r * gr, c.g * gg, c.b * gb); b.u.push(q.U[i * 2], q.U[i * 2 + 1]); b.l.push(-1); b.q.push(0, 0); b.v.push(base + i); } }
+      for (const q of m.parts) { const e = (q.mean[0] + q.mean[1] + q.mean[2]) / 3, [gr, gg, gb] = q.mean.map(v => 1 + (Math.min(4, e / v) - 1) * grey), b = this.bucket('@' + q.id), V = [], M = [], base = this.nv; b.metal = q.metal; b.alpha = q.alpha; for (let i = 0; i < q.nv; i++) { V.push(new THREE.Vector3().fromArray(q.P, i * 3).applyMatrix4(W)); M.push(new THREE.Vector3().fromArray(q.N, i * 3).applyMatrix3(nm).normalize()); } this.nv += q.nv; const T0 = b.l.length; if (q.I1 !== q.I) { const at = new Int32Array(q.nv).fill(-1); q.I.forEach((v, i) => { if (at[v] < 0) at[v] = T0 + i; }); b.mask.push([T0 / 3, (T0 + q.I.length) / 3, 1]); for (const [l, k] of [[q.I1, 2], [q.I2, 4]]) for (let i = 0; i < l.length; i += 3) b.far.push(at[l[i]], at[l[i + 1]], at[l[i + 2]], k); } for (const i of q.I) { b.p.push(V[i].x, V[i].y, V[i].z); b.n.push(M[i].x, M[i].y, M[i].z); b.c.push(c.r * gr, c.g * gg, c.b * gb); b.u.push(q.U[i * 2], q.U[i * 2 + 1]); b.l.push(-1); b.q.push(0, 0); b.v.push(base + i); } }
     };
-    cut(map.props, p => kit.build(p));
+    const small = new THREE.Box3(); cut(map.props, p => {
+      const at = new Map(); for (const [n, b] of this.buf) at.set(n, [b.l.length, b.far.length]); kit.build(p); small.makeEmpty(); const got = [];
+      for (const [n, b] of this.buf) { const [a, f] = at.get(n) || [0, 0], e = b.l.length; if (e === a) continue; got.push([b, a / 3, e / 3, f]); for (let i = a * 3, q = b.p.a; i < e * 3; i += 3) small.expandByPoint(v.set(q[i], q[i + 1], q[i + 2])); }
+      const d = small.min.distanceTo(small.max), c = small.getCenter(v), hide = d < 1.1 || d < 3.4 && inside(c.x, small.max.y + .05, c.z);
+      for (const [b, a, e, f] of got) { b.seg.push([a, e, c.x, c.y, c.z]); if (hide) { b.mask.push([a, e, 3]); for (let i = f + 3; i < b.far.length; i += 4) b.far.a[i] &= 3; } }
+    });
+    for (const b of this.buf.values()) for (const k of ['p', 'n', 'u', 'c', 'l', 'q', 'v', 'far']) b[k] = b[k].seal();
     this.pack();
   }
 
@@ -180,7 +191,7 @@ export class World {
     put(0, 0); put(1, 0); put(0, 1); put(1, 0); put(1, 1); put(0, 1);
   }
 
-  addBox(x, y, z, w, h, d, r, m, t, dens = this.dens) {
+  addBox(x, y, z, w, h, d, r, m, t, dens = this.dens, mask = 7) {
     const q = tone(m, t || '#ffffff'), c = [q.r, q.g, q.b], co = Math.cos(r), si = Math.sin(r);
     const R = (lx, ly, lz) => [x + lx * co + lz * si, y + ly, z - lx * si + lz * co], D = (lx, ly, lz) => [lx * co + lz * si, ly, -lx * si + lz * co];
     // chaque face : origine, premier axe, second axe, normale (sens anti-horaire), décalage de matière, dimensions
@@ -193,7 +204,8 @@ export class World {
     for (const [o, a, e, n, u0, v0, L, H] of F) {
       // sols intérieurs : béton lissé et parquet, plutôt que la matière des murs
       const f = n[1] > 0 && w * d > 5 ? { concrete: 'floor', wood: 'planks' }[m] || m : m, O = R(...o), A = D(...a), E = D(...e), N = D(...n);
-      this.quad(this.bucket(f), O, A, E, N, c, 1 / scaleOf(f), u0, v0, this.chart(O, A, E, N, L, H, dens), 1, 0, 0, 1);
+      const B = this.bucket(f); if (mask < 7) { const T = B.l.length / 3, e = B.mask.at(-1); if (e && e[1] === T && e[2] === mask) e[1] = T + 2; else B.mask.push([T, T + 2, mask]); }
+      this.quad(B, O, A, E, N, c, 1 / scaleOf(f), u0, v0, this.chart(O, A, E, N, L, H, dens), 1, 0, 0, 1);
     }
   }
 
@@ -201,24 +213,29 @@ export class World {
     const A = this.atlas, ok = this.L && this.L.hash === A.hash, P = ok ? this.L.prop : null; let i = 0; if (this.L && !ok) { console.warn('lumière précalculée périmée : relancer tools/bake.mjs'); this.L = null; this.U.uLm.value = null; }
     if (!ok) { this.U.uSunMap.value = null; }
     if (this.map.relief) { terrain.build(this, P); this.buf.delete('~sol'); }
+    const dark = Math.round(Math.sqrt(this.sky.open * .7) * 255), S = 65535;
     for (const [name, b] of this.buf) {
-      const N = b.l.length, lm = new Float32Array(N * 2), bk = new Float32Array(N * 4), glow = name === 'glow';
+      const N = b.l.length, T = N / 3, glow = name === 'glow'; if (!T) continue; let top = 1; for (const v of b.c) if (v > top) top = v; if (glow) top *= 3.2; const over = top > 1 || glow ? top : 0, tone = (glow ? 3.2 : 1) * S / (over || 1);
+      const w = new Int32Array(N * 10), f = new Float32Array(w.buffer), n8 = new Int8Array(w.buffer), u16 = new Uint16Array(w.buffer), u8 = new Uint8Array(w.buffer);
       for (let j = 0; j < N; j++) {
-        const c = this.charts[b.l[j]]; if (c) { lm[j * 2] = (c.x + .5 + b.q[j * 2] * (c.w - 1)) / A.w; lm[j * 2 + 1] = (c.y + .5 + b.q[j * 2 + 1] * (c.h - 1)) / A.h; bk[j * 4 + 3] = 1; if (!ok) bk[j * 4] = bk[j * 4 + 1] = bk[j * 4 + 2] = Math.sqrt(this.sky.open * .7); }
-        else { lm[j * 2] = 3 / A.w; lm[j * 2 + 1] = 3 / A.h; const v = b.v[j] * 4; for (let q = 0; q < 4; q++) bk[j * 4 + q] = P ? P[v + q] / 255 : q < 3 ? Math.sqrt(this.sky.open * .7) : 1; }
-        if (glow) for (let q = 0; q < 3; q++) b.c[j * 3 + q] *= 3.2;
+        const o = j * 10; for (let q = 0; q < 3; q++) { f[o + q] = Math.round(b.p[j * 3 + q] * 2048) / 2048 + 0; n8[o * 4 + 20 + q] = Math.round(b.n[j * 3 + q] * 127); u16[o * 2 + 12 + q] = Math.round(b.c[j * 3 + q] * tone); } u16[o * 2 + 15] = S; f[o + 3] = Math.round(b.u[j * 2] * 4096) / 4096 + 0; f[o + 4] = Math.round(b.u[j * 2 + 1] * 4096) / 4096 + 0;
+        const c = this.charts[b.l[j]]; let x = 3 / A.w, y = 3 / A.h; if (c) { x = (c.x + .5 + b.q[j * 2] * (c.w - 1)) / A.w; y = (c.y + .5 + b.q[j * 2 + 1] * (c.h - 1)) / A.h; if (!ok) u8.fill(dark, o * 4 + 36, o * 4 + 39); u8[o * 4 + 39] = 255; } else if (P) { const v = b.v[j] * 4; for (let q = 0; q < 4; q++) u8[o * 4 + 36 + q] = P[v + q]; } else { u8.fill(dark, o * 4 + 36, o * 4 + 39); u8[o * 4 + 39] = 255; }
+        u16[o * 2 + 16] = Math.round(x * S); u16[o * 2 + 17] = Math.round(y * S);
       }
-      // découpe en dalles de 24 m : ce qui est hors champ n'est pas dessiné
-      (this.meta ||= {})[name] = { metal: b.metal, alpha: b.alpha }; const m = this.material(name), cells = new Map(), T = N / 3, one = T < 900; this.disposables.push(m);
-      for (let t = 0; t < T; t++) { const q = t * 9, id = one ? 0 : Math.floor((b.p[q] + b.p[q + 3] + b.p[q + 6]) / 72 + 50) * 1000 + Math.floor((b.p[q + 2] + b.p[q + 5] + b.p[q + 8]) / 72 + 50); const c = cells.get(id); if (c) c.push(t); else cells.set(id, [t]); }
-      for (const list of cells.values()) {
-        const n = list.length * 3, take = (src, s) => { const a = new Float32Array(n * s); let o = 0; for (const t of list) for (let j = t * 3 * s, e = j + 3 * s; j < e; j++) a[o++] = src[j]; return a; };
-        const g = weldGeometry([['position', take(b.p, 3), 3, 2048], ['normal', take(b.n, 3), 3, 256], ['uv', take(b.u, 2), 2, 4096], ['color', take(b.c, 3), 3, 512], ['lm', take(lm, 2), 2, 0], ['bake', take(bk, 4), 4, 255]], n), mesh = new THREE.Mesh(g, m); mesh.name = name;
-        mesh.userData.cast = !['glow', 'water', 'paint', this.matName(this.map.ground.m)].includes(name); mesh.receiveShadow = !glow; mesh.matrixAutoUpdate = false; if (b.tags) { const low = v => { let a = 0, e = list.length; while (a < e) { const m = a + e >> 1; list[m] < v ? a = m + 1 : e = m; } return a; }; const q = b.tags.map(([a, e, k]) => [k, low(a) * 3, low(e) * 3, null]).filter(r => r[2] > r[1]); if (q.length) mesh.userData.works = q; } this.scene.add(mesh); this.land.push(mesh); this.disposables.push(g);
-      }
+      // morceaux : un objet reste entier, une construction destructible a les siens
+      const X = new Float32Array(T), Y = new Float32Array(T), Z = new Float32Array(T), K = new Uint8Array(T).fill(7), at = new Int32Array(T), wk = b.tags && new Int16Array(T).fill(-1);
+      for (let t = 0; t < T; t++) { const q = t * 9; X[t] = (b.p[q] + b.p[q + 3] + b.p[q + 6]) / 3; Y[t] = (b.p[q + 1] + b.p[q + 4] + b.p[q + 7]) / 3; Z[t] = (b.p[q + 2] + b.p[q + 5] + b.p[q + 8]) / 3; }
+      for (const [a, e, x, y, z] of b.seg) { X.fill(x, a, e); Y.fill(y, a, e); Z.fill(z, a, e); } for (const [a, e, k] of b.mask) for (let t = a; t < e; t++) K[t] &= k; for (const [a, e, k] of b.tags || []) wk.fill(k, a, e);
+      const list = split(T, X, Y, Z, wk); list.forEach((l, k) => { for (const t of l) at[t] = k; }); const g = pack(w, list, over), far = list.map(() => null); for (let j = 0; j < b.far.length; j += 4) (far[at[b.far[j] / 3 | 0]] ||= []).push(j);
+      const parts = list.map((l, k) => {
+        const lv = [[], [], []], box = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]; for (const t of l) for (let j = 0; j < 3; j++) { const v = g.idx[t * 3 + j]; for (let q = 0; q < 3; q++) if (K[t] >> q & 1) lv[q].push(v); for (let q = 0; q < 3; q++) { const e = g.P[v * 3 + q]; if (e < box[q]) box[q] = e; if (e > box[q + 3]) box[q + 3] = e; } }
+        for (const j of far[k] || []) for (let q = 0; q < 3; q++) if (b.far[j + 3] >> q & 1) lv[q].push(g.idx[b.far[j]], g.idx[b.far[j + 1]], g.idx[b.far[j + 2]]);
+        if (!far[k]) { if (lv[1].length === lv[0].length) lv[1] = lv[0]; if (lv[2].length === lv[1].length) lv[2] = lv[1]; } const work = l.work ?? -1; let src = null; if (work >= 0) { const C = new Float32Array(lv[0].length); for (let j = 0; j < C.length; j += 3) for (let q = 0; q < 3; q++) C[j + q] = (g.P[lv[0][j] * 3 + q] + g.P[lv[0][j + 1] * 3 + q] + g.P[lv[0][j + 2] * 3 + q]) / 3; src = { I: lv[0], C }; } return { box, i: lv, work, src };
+      });
+      (this.meta ||= {})[name] = { metal: b.metal, alpha: b.alpha }; const m = this.material(name); this.disposables.push(m); this.lots.add(name, m, g.at, g.count, parts, { cast: !['glow', 'water', 'paint', this.matName(this.map.ground.m)].includes(name), receive: !glow, order: LEAF[name] ? 2 : 0 }); this.buf.set(name, { l: [], far: [] });
       progress(++i / this.buf.size); await wait();
     }
-    this.used = this.names(); this.buf.clear(); this.charts = []; horizon.build(this); this.bakeShadow();
+    this.used = this.names(); this.buf.clear(); this.charts = []; this.lots.close(); this.land = this.lots.meshes(); this.scene.onBeforeRender = (R, s, cam) => this.lots.cull(cam, this.opt.det || 1); horizon.build(this); this.bakeShadow();
   }
 
   material(name) {

@@ -86,7 +86,7 @@ const PROPS = {
       const t = i / 34, dead = i < 5, L = (dead ? 1.9 : 2.5 + r() * .7) * p.s, up = dead ? -.9 : -.25 + t * 1.25, dr = dead ? .55 : 1.15 - t * .35, a = i * 2.39996 + r() * .3, g = new THREE.PlaneGeometry(.62 * p.s, L, 2, 7), q = g.attributes.position, m = g.attributes.normal;
       for (let j = 0; j < q.count; j++) { const v = q.getY(j) / L + .5, x = q.getX(j); q.setXYZ(j, x * (1 - v * .1), Math.sin(up) * L * v - dr * v * v * L * .62 - Math.abs(x) * .5, Math.cos(up) * L * (v - v * v * .16) + .1); }
       g.computeVertexNormals(); for (let j = 0; j < q.count; j++) { const y = m.getY(j) < 0 ? -1 : 1; m.setXYZ(j, m.getX(j) * y * .6, Math.abs(m.getY(j)) + .5, m.getZ(j) * y + .3); }
-      k.geo('frond', g, lx, H + .05 + t * .12, lz, dead ? ['#8a6a3c', '#a5834e'][i & 1] : ['#ffffff', '#e9f0d2', '#d8e2bd'][i % 3], 0, a, 0);
+      g.far = [0, 9, 2, 9, 11, 2, 9, 15, 11, 15, 17, 11, 15, 21, 17, 21, 23, 17]; k.geo('frond', g, lx, H + .05 + t * .12, lz, dead ? ['#8a6a3c', '#a5834e'][i & 1] : ['#ffffff', '#e9f0d2', '#d8e2bd'][i % 3], 0, a, 0);
     }
   },
   pine(k, p) {
@@ -96,14 +96,14 @@ const PROPS = {
       for (let j = 0; j < n; j++) {
         const L = R * (.85 + r() * .3), g = new THREE.PlaneGeometry(L * .95, L, 2, 2), q = g.attributes.position, m = g.attributes.normal, dr = .3 + (1 - f) * .28;
         for (let e = 0; e < q.count; e++) { const v = q.getY(e) / L + .5, x = q.getX(e); q.setXYZ(e, x, -v * v * L * dr + v * L * f * .55 - Math.abs(x) * .28, v * L); } for (let e = 0; e < q.count; e++) m.setXYZ(e, q.getX(e) / L * .8, .75, q.getZ(e) / L * .8);
-        k.geo('fir', g, 0, y + r() * .12, 0, ['#ffffff', '#dfe8d8', '#cfdccb'][(i + j) % 3], 0, (j + (i % 2) * .5) / n * P * 2 + r() * .35, 0);
+        g.far = [0, 6, 2, 6, 8, 2]; k.geo('fir', g, 0, y + r() * .12, 0, ['#ffffff', '#dfe8d8', '#cfdccb'][(i + j) % 3], 0, (j + (i % 2) * .5) / n * P * 2 + r() * .35, 0);
       }
     }
   },
   // Arbre feuillu : tronc, branches et touffes tournées vers l'extérieur de la couronne.
   tree(k, p) {
     const s = p.s, r = rnd(p.seed), H = (2.5 + r() * .7) * s, R = (1.9 + r() * .4) * s, cy = H + R * .62, c = new THREE.Vector3(), t = p.t || '#ffffff'; k.cyl('bark', 0, H * .5, 0, .24 * s, .15 * s, H, '#e2d6c8', 0, 0, 0, 10, true);
-    for (let i = 0; i < 6; i++) { const a = i * 2.4 + r(), l = R * (.8 + r() * .3), e = .55 + r() * .4; k.cyl('bark', Math.cos(a) * Math.sin(e) * l / 2, H * .92 + Math.cos(e) * l / 2, Math.sin(a) * Math.sin(e) * l / 2, .1 * s, .03 * s, l, '#e2d6c8', Math.sin(a) * e, 0, -Math.cos(a) * e, 6, true); }
+    for (let i = 0; i < 6; i++) { const a = i * 2.4 + r(), l = R * (.8 + r() * .3), e = .55 + r() * .4; const b = new THREE.CylinderGeometry(.03 * s, .1 * s, l, 6, 1, true); b.near = true; k.geo('bark', b, Math.cos(a) * Math.sin(e) * l / 2, H * .92 + Math.cos(e) * l / 2, Math.sin(a) * Math.sin(e) * l / 2, '#e2d6c8', Math.sin(a) * e, 0, -Math.cos(a) * e); }
     const n = 58; for (let i = 0; i < n; i++) {
       const y = 1 - 2 * (i + .5) / n, q = Math.sqrt(1 - y * y), a = i * 2.39996 + r() * .5, d = R * (.62 + r() * .34), g = new THREE.PlaneGeometry(1.45 * s, 1.45 * s), m = g.attributes.normal, o = g.attributes.position; c.set(q * Math.cos(a), y * .78, q * Math.sin(a)); const rx = -(y * .8) + (r() - .5) * .9, ry = Math.atan2(c.x, c.z) + (r() - .5) * .9, E1 = new THREE.Euler(rx, ry, r() * 6, 'YXZ'); g.rotateZ(E1.z); g.rotateX(rx); g.rotateY(ry);
       for (let j = 0; j < 4; j++) { const v = new THREE.Vector3(o.getX(j) * .6 + c.x * d, o.getY(j) * .6 + c.y * d + R * .15, o.getZ(j) * .6 + c.z * d).normalize(); m.setXYZ(j, v.x, v.y, v.z); }

@@ -390,25 +390,25 @@ def tunnels(g):
 def cave(g):
     """Grotte sous le cratère : grande entrée au sud, galerie de service vers la Grande Forêt à l'est."""
     cx, cz, R, y = CAVE
-    d = Dig(g, "cliff", "#6d625c", "gravel", "#5d5652", "#ff9d5a")
+    d = Dig(g, "cliff", "#a89a90", "gravel", "#c2b3a8", "#ff9d5a")
     g.under.append([cx - 17.5, cz - 17.5, cx + 17.5, cz + 17.5])
     # entrée sud, large de 5 m : tranchée puis galerie
     x0, x1, ze, zc, h = 42.5, 47.5, -35.0, -47.5, 4.4
     g.holes.append([x0, zc, x1, ze]); g.free(x0 - 4, zc - 3, x1 + 4, ze + 7)
     y0 = min(y, g.y(45, ze) + .3)
-    g.rect(x0 - .2, cz + R - 1.6, x1 + .2, ze, .4, y - .4, m="gravel", t="#5d5652")
+    g.rect(x0 - .2, cz + R - 1.6, x1 + .2, ze, .4, y - .4, m="gravel", t="#c2b3a8")
     for s in (-1, 1):
         for i in range(5):
             z = ze - (i + .5) * 2.5
             x = 45 + s * 2.72
             t = max(g.y(x + a, z + b) for a in (-1, 0, 1) for b in (-1.2, 0, 1.2)) + .35
-            g.box(x, z, .6, 2.54, t - y + .6, y - .6, m="cliff", t="#6d625c")
+            g.box(x, z, .6, 2.54, t - y + .6, y - .6, m="cliff", t="#a89a90")
     t = max(g.y(a, zc + .4) for a in (43, 45, 47)) + .7
-    g.rect(x0 - .6, zc - .5, x1 + .6, zc + .15, t - y - h, y + h, m="cliff", t="#6d625c")
+    g.rect(x0 - .6, zc - .5, x1 + .6, zc + .15, t - y - h, y + h, m="cliff", t="#a89a90")
     zi = cz + R - .6
     for s in (-1, 1):
-        g.rect(45 + s * 2.5, zi, 45 + s * 3.0, zc, h + .4, y - .2, m="cliff", t="#6d625c")
-    g.rect(x0 - .5, zi, x1 + .5, zc, .4, y + h, m="cliff", t="#6d625c")
+        g.rect(45 + s * 2.5, zi, 45 + s * 3.0, zc, h + .4, y - .2, m="cliff", t="#a89a90")
+    g.rect(x0 - .5, zi, x1 + .5, zc, .4, y + h, m="cliff", t="#a89a90")
     g.under.append([x0 - .5, zi - 1, x1 + .5, ze])
     for i in range(6):                                           # étais de mine
         z = ze - 6 - i * 5.2
@@ -420,7 +420,7 @@ def cave(g):
     # chambre : le rocher visible est un objet, les collisions sont trois anneaux et un plafond
     ez, eh = -88.75, 2.8
     g.prop("cavern", cx, cz, y, 0, 1, R=R, h=13.5, seed=7, doors=[[45 - cx, R, 2.6, h - .05], [R, ez - cz, 1.25, eh]])
-    g.rect(cx - R - 1, cz - R - 1, cx + R + 1, cz + R + 1, .4, y - .4, m="gravel", t="#5d5652")
+    g.rect(cx - R - 1, cz - R - 1, cx + R + 1, cz + R + 1, .4, y - .4, m="gravel", t="#c2b3a8")
     for i in range(24):
         a = (i + .5) / 24 * 2 * math.pi
         dx, dz = math.cos(a), math.sin(a)
@@ -439,8 +439,8 @@ def cave(g):
         a = i / 11 * 2 * math.pi
         rock(g, cx - 3 + math.cos(a) * 4.9, cz - 3 + math.sin(a) * 4.9, 1.5 + i % 3 * .3, .7 + i % 2 * .25, 1.3, a, y)
     for i, (a, r, h1) in enumerate(((3.5, 12.4, .8), (3.72, 12.4, 1.2), (3.94, 12.4, 1.6), (4.16, 12.4, 2.0), (4.42, 12.2, 2.4), (4.68, 12.2, 2.4))):
-        g.box(cx + math.cos(a) * r, cz + math.sin(a) * r, 4.2, 2.9 if i < 4 else 3.4, h1, y, m="cliff", t="#6d625c", r=-a)
-    g.box(cx + math.cos(3.3) * 12.4, cz + math.sin(3.3) * 12.4, 3.4, 2.4, .4, y, m="cliff", t="#6d625c", r=-3.3)
+        g.box(cx + math.cos(a) * r, cz + math.sin(a) * r, 4.2, 2.9 if i < 4 else 3.4, h1, y, m="cliff", t="#a89a90", r=-a)
+    g.box(cx + math.cos(3.3) * 12.4, cz + math.sin(3.3) * 12.4, 3.4, 2.4, .4, y, m="cliff", t="#a89a90", r=-3.3)
     g.spot(cx + math.cos(4.6) * 12.2, cz + math.sin(4.6) * 12.2, y + 2.4, 3, 0)
     for a, r, k in ((.55, 12.5, 1), (2.6, 12.6, 1), (5.6, 12, 2), (1.05, 11.5, 0), (2.1, 9, 0), (5.2, 10.5, 0)):
         g.spot(cx + math.cos(a) * r, cz + math.sin(a) * r, y, k, 0)
@@ -461,7 +461,7 @@ def cave(g):
     g.rect(xs - 1.6, ez + 1.2, xs + n * .46, ez + 1.6, y + eh - lo + .3, lo - .3, m="concrete", t="#6d6763")
     g.rect(xs - 1.6, ez - 1.6, xs + n * .46, ez + 1.6, .3, y + eh, m="concrete", t="#6d6763")
     g.rect(xs + n * .46 - .3, ez - 1.6, xs + n * .46, ez + 1.6, y + eh - lo - 2.6, lo + 2.6, m="concrete", t="#6d6763")
-    g.rect(cx + R - .4, ez - 1.6, xs, ez + 1.6, .4, y - .4, m="gravel", t="#5d5652")
+    g.rect(cx + R - .4, ez - 1.6, xs, ez + 1.6, .4, y - .4, m="gravel", t="#c2b3a8")
     e.cover(cx + R - 1, ez - 1.3, xs + n * .46, ez + 1.3); g.light(xs + 1.5, y + 2.2, ez, "#ffb27a", 8, 9)
     bx, _ = e.mouth(150, -90, 160, -87.5, "e", lo)
     e.tube(xs + n * .46, ez, bx, ez, lo, step=13)
