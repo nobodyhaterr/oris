@@ -211,7 +211,7 @@ export class Game {
       case 'say': ui.chat(this.info(m.id), m.s); break;
       case 'ann': ui.say(m.s, true); break;
       case 'arm': { if (!this.alive) break; this.lo = this.me.lo = m.lo; const w = m.lo.p; this.ammo[w] = [A.W[w].mag, A.W[w].reserve]; this.cur = null; this.equip(w); break; }
-      case 'tp': this.body.p.x = m.x; this.body.p.y = m.y; this.body.p.z = m.z; break;
+      case 'tp': this.body.p.x = m.x; this.body.p.y = m.y; this.body.p.z = m.z; if (this.br?.air > 1) this.br.land(); break;
       case 'end': this.alive0 = this.alive; this.stopDance(true); for (const e of this.ents.values()) e.dance(); this.state = 'end'; this.scores = m.sc; this.alive = false; this.br?.end(m); ui.end(this, m); break;
     }
   }

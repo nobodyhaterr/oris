@@ -64,16 +64,20 @@ def command(r, p, m):
             else:
                 r.scores[p.team] = max(r.scores) + 1
             r.finish()
-    elif o == "tp" and live and not getattr(p, "air", 0) and not getattr(p, "ride", None):
+    elif o == "tp" and live and getattr(p, "air", 0) != 1 and not getattr(p, "ride", None):      # possible en pleine chute, pas depuis le bus
         if v == "boss":
             b = getattr(r, "boss", None)
             if b:
+                p.air = 0
                 place(r, p, *b.home[:1], b.home[1] + .3, b.home[2])
             return
         foes = [q for q in r.players.values() if q.alive and q.team != p.team and not getattr(q, "air", 0)]
         if foes:
             q = min(foes, key=lambda q: math.dist((q.x, q.y, q.z), (p.x, p.y, p.z)))
+            p.air = 0
             place(r, p, q.x + math.sin(q.yaw) * 1.6, q.y + .15, q.z + math.cos(q.yaw) * 1.6)       # juste derrière lui
+        else:
+            p.send({"t": "ann", "s": "Aucun ennemi au sol"})
     elif o == "arm" and live:
         r.arm(p, v)
     elif o == "zone" and br and getattr(r, "zone", None):

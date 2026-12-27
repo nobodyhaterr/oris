@@ -29,10 +29,15 @@ Page de chaque élément : `https://polyhaven.com/a/<nom>`. Copies utilisées : 
 - Objets : Barrel_01, Barrel_02, barrel_03, wooden_crate_01, wooden_crate_02, wooden_military_crate, ammo_box, treasure_chest, cardboard_box_01, wine_barrel_01, concrete_road_barrier, concrete_road_barrier_02, covered_car, boulder_01, namaqualand_boulder_02, namaqualand_boulder_04, namaqualand_cliff_01, namaqualand_cliff_02, potted_plant_01, potted_plant_02, potted_plant_04, planter_pot_clay, street_lamp_01, street_lamp_02, steel_frame_shelves_03, metal_trash_can, trashbag, propane_tank, metal_jerrycan, cement_bag, exterior_aircon_unit, utility_box_02, portable_generator, wooden_picnic_table, old_tyre, tree_stump_01, hand_truck, fire_hydrant, wicker_basket_01, wooden_bucket_01, plastic_crate_01, lifebuoy, security_light, shrub_02, shrub_03, shrub_04, fern_02, grass_medium_02, weed_plant_02, pine_sapling_small, fir_sapling_medium, island_tree_02, tree_small_02, quiver_tree_01.
 - Feuillages (`fir`, `foliage`, `frond`, `blade`) : composés avec les feuilles de fir_sapling_medium et island_tree_02.
 
+## Zone 51 : `public/js/zone51.js`, `public/mdl/alien_*`
+
+Soucoupe, cuves, écrans et aliens entièrement créés par le code du projet (`tools/aliens.mjs`, `tools/aliens_tex.py`), sans source extérieure.
+
 ## Soldats : `public/mdl/soldat.bin.gz`, `public/tex/soldat`
 **Microsoft Rocketbox** (https://github.com/microsoft/Microsoft-Rocketbox), licence MIT ci-dessous : corps, têtes, casques, gilets, poches et accessoires, découpés en pièces, allégés et adaptés au squelette du jeu. Les motifs de camouflage, drapeaux, écussons et noms d'origine ont été retirés. Le chapeau de brousse, le foulard, le ceinturon et le couchage du sac sont faits ici.
 
 - Personnages utilisés : Military_Male_01, 02, 03, 04 et 06, Police_Male_02 et 04, Fire_Male_04, Delivery_Male_01, Wood_Male_01.
+- Tenues d'opérateur (`public/mdl/tenues.bin.gz`, `kef_*`, `divers_*`) : keffieh, chèche, lunettes et bandoulière créés par `tools/tenues.py` ; la casquette et le corps viennent des modèles ci-dessus.
 
 > MIT License
 >

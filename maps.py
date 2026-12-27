@@ -762,7 +762,7 @@ def zone51():
         for z in (-5.2, 5.2):
             g.light(s * 35.6, 4.6, z, red, 5, 7)
         g.prop("panneau51", s * 13.72, 4.4, 5.4, -s * Q, w=2.4, c=0); g.prop("panneau51", s * 14.28, -4.4, 5.0, s * Q, w=2.4, c=0)
-    g.car(-28.6, -9.6, Q + .06, "#5f6a58", "truck"); g.car(28.6, 9.6, Q + .06, "#4f5a66", "truck")
+    g.car(-28.6, -9.6, Q + .06, "#a9b596", "truck"); g.car(28.6, 9.6, Q + .06, "#a3b1c0", "truck")
 
     for s in (-1, 1):
         k = "a" if s < 0 else "b"
