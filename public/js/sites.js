@@ -76,7 +76,7 @@ export class Sites {
     const high = e - b, N = this.a.q.low ? 2 : 4, lv = Math.max(1, Math.min(this.a.q.low ? 3 : 6, Math.round(high / 7))), long = d - a > f - c, parts = new Map(), pick = bridge ? (x, y, z) => Math.floor(clamp(long ? (x - a) / (d - a) : (z - c) / (f - c), 0, .999) * 6) : (x, y, z) => (Math.floor(clamp((y - b) / high, 0, .999) * lv)) * 4 + (N === 4 ? (x > (a + d) / 2) + 2 * (z > (c + f) / 2) : +(x > (a + d) / 2));
     if (!quiet) for (const { I, C, o: m } of w.lots.pieces(i)) {
       const by = new Map(); for (let j = 0; j < I.length; j += 3) { const k = pick(C[j], C[j + 1], C[j + 2]); (by.get(k) || by.set(k, []).get(k)).push(I[j], I[j + 1], I[j + 2]); }
-      for (const [k, l] of by) { const G = new THREE.BufferGeometry(); for (const [s, q] of Object.entries(m.geometry.attributes)) G.setAttribute(s, q); G.setIndex(l); const o = new THREE.Mesh(G, m.material); o.frustumCulled = false; o.receiveShadow = m.receiveShadow; (parts.get(k) || parts.set(k, new THREE.Group()).get(k)).add(o); }
+      for (const [k, l] of by) { const G = new THREE.BufferGeometry(); for (const [s, q] of Object.entries(m.geometry.attributes)) G.setAttribute(s, q); G.setIndex(l); G.boundingSphere = m.geometry.boundingSphere; const o = new THREE.Mesh(G, m.material); o.frustumCulled = false; o.receiveShadow = m.receiveShadow; (parts.get(k) || parts.set(k, new THREE.Group()).get(k)).add(o); }
     } w.lots.cut(i, true);
     w.physics.fell(W.b[0], W.b[1], heap); w.occ.fell(W.b[0], W.b[1]);
     for (const q of this.br.boxes) if (q.x > a && q.x < d && q.z > c && q.z < f && q.y > b - 1 && q.y < e + 1) q.lost = true; this.br.refAt = 0;
@@ -153,7 +153,8 @@ export class Sites {
     const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 4; this.br.root.add(o); this.br.keep(g, m);
   }
   // Densité de brume à un endroit : 0 dehors, 1 au cœur.
-  mist(p) { let v = 0; for (const [x, z, a, b] of this.fogs) { const r = Math.hypot((p.x - x) / a, (p.z - z) / b); v = Math.max(v, 1 - clamp((r - .72) / .3, 0, 1)); } return v; }
+  // Brume à cet endroit ; elle reste sous la cime des arbres : en haut d'une tour ou en parachute, la vue est dégagée.
+  mist(p) { let v = 0; for (const [x, z, a, b] of this.fogs) { const r = Math.hypot((p.x - x) / a, (p.z - z) / b); v = Math.max(v, 1 - clamp((r - .72) / .3, 0, 1)); } return v && v * (1 - clamp((p.y - this.w.physics.relief.h(p.x, p.z) - 7) / 9, 0, 1)); }
 
   // ---- messages, image, carte -----------------------------------------------------------------------
   on(m) {

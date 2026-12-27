@@ -96,7 +96,7 @@ const PROPS = {
       for (let j = 0; j < n; j++) {
         const L = R * (.85 + r() * .3), g = new THREE.PlaneGeometry(L * .95, L, 2, 2), q = g.attributes.position, m = g.attributes.normal, dr = .3 + (1 - f) * .28;
         for (let e = 0; e < q.count; e++) { const v = q.getY(e) / L + .5, x = q.getX(e); q.setXYZ(e, x, -v * v * L * dr + v * L * f * .55 - Math.abs(x) * .28, v * L); } for (let e = 0; e < q.count; e++) m.setXYZ(e, q.getX(e) / L * .8, .75, q.getZ(e) / L * .8);
-        g.far = [0, 6, 2, 6, 8, 2]; k.geo('fir', g, 0, y + r() * .12, 0, ['#ffffff', '#dfe8d8', '#cfdccb'][(i + j) % 3], 0, (j + (i % 2) * .5) / n * P * 2 + r() * .35, 0);
+        g.far = [0, 6, 1, 6, 7, 1, 1, 7, 2, 7, 8, 2]; g.last = [0, 6, 2, 6, 8, 2]; k.geo('fir', g, 0, y + r() * .12, 0, ['#ffffff', '#dfe8d8', '#cfdccb'][(i + j) % 3], 0, (j + (i % 2) * .5) / n * P * 2 + r() * .35, 0);
       }
     }
   },

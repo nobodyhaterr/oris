@@ -138,7 +138,7 @@ export class World {
     for (let i = 0; i < 4; i++) for (let j = 0; j < zs.length - 1; j++) { const x0 = xs[i], z0 = zs[j], w = xs[i + 1] - x0, d = zs[j + 1] - z0, mid = (i === 1 || i === 2) && (j === 1 || j === 2), o = [x0, 0, z0], a = [0, 0, d], e = [w, 0, 0]; this.quad(g, o, a, e, [0, 1, 0], white, k, x0, z0, this.chart(o, a, e, [0, 1, 0], d, w, mid ? D : D / 5)); }
     // constructions destructibles : triangles de chacune repérés pour pouvoir les retirer plus tard
     const cut = (l, one) => { const at = new Map(), end = new Map(); (map.works || []).forEach((w, k) => { const r = w[l === map.boxes ? 'b' : 'p']; if (r[1] > r[0]) { at.set(r[0], k); end.set(r[1] - 1, k); } }); let mark; l.forEach((o, i) => { if (at.has(i)) mark = new Map([...this.buf].map(([n, b]) => [n, b.l.length / 3])); one(o); if (end.has(i)) for (const [n, b] of this.buf) { const a = mark.get(n) || 0, e = b.l.length / 3; if (e > a) (b.tags ||= []).push([a, e, end.get(i)]); } }); };
-    const inside = (x, y, z) => this.physics.ray(x, y, z, 0, 1, 0, 70, true).any;           // sous un toit : invisible de loin
+    const F = this.physics, inside = (x, y, z) => F.ray(x, y, z, 0, 1, 0, 70, true).any && F.ray(x, y, z, 1, 0, 0, 9, true).any && F.ray(x, y, z, -1, 0, 0, 9, true).any && F.ray(x, y, z, 0, 0, 1, 9, true).any && F.ray(x, y, z, 0, 0, -1, 9, true).any;    // enfermé dans une pièce : invisible de loin
     cut(map.boxes, ([x, y, z, w, h, d, r, m, t, fl]) => { if (!(fl & 2)) return; const big = Math.max(w, h, d); this.addBox(x, y, z, w, h, d, r, this.matName(m), t, this.dens, big < .7 || big < 2.6 && inside(x, y + h + .05, z) ? 3 : 7); });
     horizon.boxes(this);
     const nm = new THREE.Matrix3(), W = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), l = new THREE.Vector3(), ln = new THREE.Vector3(), lm = new THREE.Matrix3();
@@ -148,7 +148,7 @@ export class World {
       const size = scaleOf(this.matName(mat)), scale = LEAF[mat] ? 0 : 1 / size, C = geo.type === 'CylinderGeometry' ? geo.parameters : null, cu = C && Math.max(1, Math.round(Math.PI * (C.radiusTop + C.radiusBottom) / size)), cv = C && C.height / size;
       W.multiplyMatrices(base, local); nm.getNormalMatrix(W); lm.getNormalMatrix(local);
       // version allégée : coins déjà présents, reliés autrement
-      const T0 = b.l.length; if (geo.far) { const I = geo.index.array, at = new Map(); for (let i = 0; i < I.length; i++) if (!at.has(I[i])) at.set(I[i], T0 + i); b.mask.push([T0 / 3, (T0 + P.count) / 3, 1]); for (let i = 0; i < geo.far.length; i += 3) b.far.push(at.get(geo.far[i]), at.get(geo.far[i + 1]), at.get(geo.far[i + 2]), 6); } else if (geo.near) b.mask.push([T0 / 3, (T0 + P.count) / 3, 1]);
+      const T0 = b.l.length; if (geo.far) { const I = geo.index.array, at = new Map(); for (let i = 0; i < I.length; i++) if (!at.has(I[i])) at.set(I[i], T0 + i); b.mask.push([T0 / 3, (T0 + P.count) / 3, 1]); for (const [l, k] of geo.last ? [[geo.far, 2], [geo.last, 4]] : [[geo.far, 6]]) for (let i = 0; i < l.length; i += 3) b.far.push(at.get(l[i]), at.get(l[i + 1]), at.get(l[i + 2]), k); } else if (geo.near) b.mask.push([T0 / 3, (T0 + P.count) / 3, 1]);
       for (let i = 0; i < P.count; i++) {
         l.fromBufferAttribute(P, i).applyMatrix4(local); v.fromBufferAttribute(P, i).applyMatrix4(W); n.fromBufferAttribute(N, i);
         ln.copy(n).applyMatrix3(lm); n.applyMatrix3(nm).normalize();
