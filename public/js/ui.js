@@ -1,4 +1,5 @@
 // Menus, équipement, personnalisation et affichage en jeu.
+import * as poster from './charge.js';
 import * as THREE from 'three';
 import { LOOK } from './soldier.js';
 import { CAMOS } from './textures.js';
@@ -24,8 +25,8 @@ export class UI {
   }
   closeChat() { $('#say').blur(); $('#chat').classList.remove('open'); this.a.input.on = true; }
 
-  show(s) { for (const id of ['load', 'menu', 'hud']) $('#' + id).hidden = id !== s; $('#pause').hidden = $('#board').hidden = $('#endc').hidden = true; if (s === 'menu') { this.tab(this.a.menu.tab); this.a.refreshMenu(); } }
-  loading(l, p) { $('#load b').textContent = l; $('#load i').style.width = `${Math.round(p * 100)}%`; }
+  show(s) { for (const id of ['load', 'menu', 'hud']) $('#' + id).hidden = id !== s; $('#pause').hidden = $('#board').hidden = $('#endc').hidden = true; if (s !== 'load') poster.close(); if (s === 'menu') { this.tab(this.a.menu.tab); this.a.refreshMenu(); } }
+  loading(l, p) { const v = Math.round(p * 100) + '%'; $('#load b').textContent = l; $('#load i').style.width = v; $('#load .pct').textContent = v; }
   online(v) { $('#off').hidden = v; }
   toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(this.tt); this.tt = setTimeout(() => t.classList.remove('on'), 3200); }
   ready() { if (this.booted) return; this.booted = true; $('#name').value = this.a.S.name; const u = $('#urls'); u.replaceChildren(); const local = /^(localhost|127\.|\[::1\])/.test(location.hostname); for (const x of local && this.a.urls.length ? this.a.urls : [location.origin]) { const b = el('button', 'url', x.replace(/^https?:\/\//, '')); b.title = 'Copier cette adresse'; b.onclick = () => { (navigator.clipboard?.writeText(x) || Promise.reject()).then(() => this.toast('Adresse copiée'), () => this.toast(x)); }; u.append(b); } this.a.boot().catch(e => { console.error(e); $('#load b').textContent = 'Le jeu n’a pas pu démarrer : ' + e.message; }); }

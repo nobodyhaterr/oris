@@ -15,6 +15,7 @@ import re
 import socket
 import sys
 import unicodedata
+import zlib
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -62,6 +63,12 @@ def songs():
         if k and ext.lower() in (".mp3", ".m4a", ".ogg", ".wav") and os.path.getsize(os.path.join(d, f)) < 12e6:
             out.setdefault(k, f)
     return out
+
+
+def posters():
+    """Images de l'écran de chargement : tout ce qui est déposé dans public/charge."""
+    d = os.path.join(PUBLIC, "charge")
+    return [f for f in (sorted(os.listdir(d)) if os.path.isdir(d) else ()) if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".avif")) and os.path.getsize(os.path.join(d, f)) < 6e6]
 
 
 async def play(sock, port):
@@ -143,6 +150,9 @@ async def static(path, hd):
         f, packed = f + ".gz", True          # déjà compressé sur le disque : aucun calcul pour le serveur
     if m and m[1] in MAPS:
         ext, tag, read = ".json", f"m{MAP_TAG}", lambda: json.dumps(MAPS[m[1]], separators=(",", ":")).encode()
+    elif path == "/charge/":
+        s = json.dumps(posters()).encode()
+        ext, tag, read = ".json", f"c{zlib.crc32(s):x}", lambda: s
     elif f.startswith(PUBLIC + os.sep) and os.path.isfile(f):
         st = os.stat(f)
         ext, tag = os.path.splitext(f)[1], f"{st.st_mtime_ns:x}-{st.st_size:x}"
