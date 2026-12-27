@@ -201,12 +201,15 @@ class Room:
     n = 0
     BRAIN = Brain
 
-    def __init__(self, name, map, mode, bots, diff, minutes, limit=0):
+    def __init__(self, name, map, mode, bots, diff, minutes, limit=0, size=0):
         Room.n += 1
         self.id = Room.n
         self.name, self.map, self.mode = name, map, mode
         self.want_bots, self.diff, self.minutes = bots, diff, minutes
-        self.limit = limit or MODES[mode][1]
+        # format : 1, 2 ou 3 joueurs par équipe (duel en mêlée générale) ; 0 = libre, jusqu'à 16
+        self.size = size if mode in ("tdm", "dom") and size in (1, 2, 3) or mode == "ffa" and size == 1 else 0
+        self.cap = (2 * self.size) if self.size else MAX_PLAYERS
+        self.limit = limit or ({1: 15, 2: 25, 3: 40}[self.size] if self.size and mode != "dom" else MODES[mode][1])
         self.players, self.frozen = {}, False
         self.empty_since = now()
         self.start()
@@ -230,7 +233,7 @@ class Room:
 
     def info(self):
         return {"id": self.id, "name": self.name, "map": self.map, "mode": self.mode, "diff": self.diff, "limit": self.limit,
-                "humans": sum(1 for p in self.players.values() if p.sock), "count": len(self.players), "max": MAX_PLAYERS}
+                "humans": sum(1 for p in self.players.values() if p.sock), "count": len(self.players), "max": self.cap, "size": self.size}
 
     def full(self):
         return {**self.info(), "left": self.ends - now(), "scores": self.scores, "state": self.state, "pts": self.pts(),
@@ -258,6 +261,17 @@ class Room:
             c = [sum(1 for q in self.players.values() if q.team == t) for t in (0, 1)]
             h = [sum(1 for q in self.players.values() if q.team == t and q.sock) for t in (0, 1)]
             p.team = team if team in (0, 1) else (0 if (h if p.sock else c)[0] <= (h if p.sock else c)[1] else 1)
+            if self.size and p.sock:                                    # format fixe : un joueur prend la place d'un bot de son équipe
+                for t in (p.team, 1 - p.team):
+                    mates = [q for q in self.players.values() if q.team == t and q is not p]
+                    if len(mates) < self.size:
+                        p.team = t
+                        break
+                    bot = next((q for q in mates if q.brain), None)
+                    if bot:
+                        self.remove(bot)
+                        p.team = t
+                        break
         p.alive = False
         p.respawn = now() + .4
         self.players[p.id] = p
@@ -273,7 +287,7 @@ class Room:
         """Garde le nombre de bots demandé, en équilibrant les équipes."""
         bots = [p for p in self.players.values() if p.brain]
         humans = len(self.players) - len(bots)
-        want = min(self.want_bots, MAX_PLAYERS - humans)
+        want = min(self.want_bots, self.cap - humans)
         if len(bots) < want:
             used = {p.name for p in self.players.values()}
             b = Player(random.choice([n for n in BOT_NAMES if n not in used] or BOT_NAMES))
