@@ -160,8 +160,10 @@ export class Audio {
     if (kind === 'desert') { bed('lowpass', 320, .6, .055, .07, 150); bed('bandpass', 900, .5, .008, .13, 300); }
     if (kind === 'night') { bed('highpass', 2400, .4, .03); bed('lowpass', 500, .4, .06, .05, 90); bed('bandpass', 5200, .7, .014); }
     if (kind === 'island') { bed('lowpass', 420, .5, .045, .08, 190); bed('bandpass', 1500, .4, .006, .11, 500); }
-    if (kind === 'arctic') { bed('bandpass', 520, 1.4, .085, .09, 260); bed('bandpass', 1200, 3, .018, .16, 500); bed('lowpass', 200, .5, .07); }
+    if (kind === 'base') { bed('lowpass', 150, .8, .10, .05, 40); bed('bandpass', 430, 2.2, .016, .11, 60); bed('bandpass', 2600, 6, .0035, .23, 500); this.hum(g); }
   }
+  // Ronflement des transformateurs : deux notes graves qui battent lentement.
+  hum(g) { const c = this.ctx; for (const [f, v] of [[50, .020], [100.4, .011], [149.6, .004]]) { const o = c.createOscillator(), a = c.createGain(); o.type = 'sine'; o.frequency.value = f; a.gain.value = v; o.connect(a).connect(g); o.start(); (g.src ||= []).push(o); } }
   stopAmbience() { if (this.amb) { for (const s of this.amb.src || []) s.stop(); this.amb.disconnect(); this.amb = null; } }
 }
 // Chaque méthode joue dans sa famille ; l'appel le plus extérieur l'emporte (un pas reste un pas même s'il est fait de petits bruits filtrés).

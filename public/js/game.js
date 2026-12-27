@@ -172,7 +172,7 @@ export class Game {
     for (const e of this.ents.values()) e.update(dt, t, cam.position);
     // visée au clavier : la rotation ralentit près d'un adversaire visible
     this.near = false; if (inp.pad && play) for (const e of this.ents.values()) if (e.alive && e.vis && this.foe(e.info)) { tmp.copy(e.pos).sub(cam.position); tmp.y += 1.1; const d = tmp.length(); if (d < 70 && tmp.dot(b.dir) / d > Math.cos(Math.min(.12, 1.1 / d + .012)) && e.sol && this.world.physics.clear(cam.position.x, cam.position.y, cam.position.z, e.pos.x, e.pos.y + 1.3, e.pos.z, .3)) { this.near = true; break; } }
-    if (!A.q.dyn) { const l = this.blobs ||= []; l.length = 0; for (const e of this.ents.values()) if (e.alive && e.vis && e.pos.distanceToSquared(cam.position) < 2500) l.push({ x: e.pos.x, y: ph.ground(e.pos.x, e.pos.z, e.pos.y + .3), z: e.pos.z }); this.fx.blobs(l); }
+    if (!A.q.dyn || this.world.map.closed) { const l = this.blobs ||= []; l.length = 0; for (const e of this.ents.values()) if (e.alive && e.vis && e.pos.distanceToSquared(cam.position) < 2500) l.push({ x: e.pos.x, y: ph.ground(e.pos.x, e.pos.z, e.pos.y + .3), z: e.pos.z }); this.fx.blobs(l); }
     for (const n of this.nades.values()) { n.position.lerp(n.to, Math.min(1, dt * 22)); n.rotation.x += dt * 9; }
     A.audio.ear = cam.position; A.audio.listen(cam.position, new V3(0, 0, -1).applyQuaternion(cam.quaternion));
   }

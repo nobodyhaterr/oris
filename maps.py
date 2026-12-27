@@ -1,4 +1,4 @@
-"""Les trois maps du jeu. Source unique : le serveur s'en sert pour les tirs et
+"""Les trois maps du jeu (Qasr el-Rih, Terminal 9, Zone 51). Source unique : le serveur s'en sert pour les tirs et
 les bots, le navigateur les reçoit en JSON pour l'affichage et les collisions.
 
 Repère : x vers l'est, z vers le sud, y vers le haut. Une boîte est donnée par le
@@ -20,6 +20,7 @@ class Map:
         self.spawns = {"a": [], "b": [], "ffa": []}
         self.points = []
         self.rng = random.Random(seed)
+        self.trim, self.closed, self.bob = "wood", 0, None            # matière des encadrements ; base fermée ; zone où les modèles flottent
 
     # ---- briques de base -------------------------------------------------
     def box(self, x, z, w, d, h, y=0, m="plaster", t=None, r=0, c=1, v=1):
@@ -97,14 +98,14 @@ class Map:
             c, w, lo, hi = o[:4]
             kind = o[4] if len(o) > 4 else None
             if kind == "win":
-                put(c, w + .3, lo - .1, lo, th + .18, "wood", trim, 0)
-                put(c, w + .3, hi, hi + .1, th + .12, "wood", trim, 0)
+                put(c, w + .3, lo - .1, lo, th + .18, self.trim, trim, 0)
+                put(c, w + .3, hi, hi + .1, th + .12, self.trim, trim, 0)
                 for s in (-1, 1):
-                    put(c + s * (w / 2 + .05), .1, lo, hi, th + .1, "wood", trim, 0)
+                    put(c + s * (w / 2 + .05), .1, lo, hi, th + .1, self.trim, trim, 0)
             elif kind == "door":
-                put(c, w + .32, hi, hi + .14, th + .12, "wood", trim, 0)
+                put(c, w + .32, hi, hi + .14, th + .12, self.trim, trim, 0)
                 for s in (-1, 1):
-                    put(c + s * (w / 2 + .06), .12, lo, hi, th + .1, "wood", trim, 0)
+                    put(c + s * (w / 2 + .06), .12, lo, hi, th + .1, self.trim, trim, 0)
 
     def building(self, x0, z0, x1, z1, h, n=(), s=(), w=(), e=(), th=.3, y=0, **k):
         """Quatre murs. Les ouvertures donnent une coordonnée absolue (x pour n/s, z pour w/e)."""
@@ -192,7 +193,8 @@ class Map:
     def out(self):
         return {"id": self.id, "name": self.name, "desc": self.desc, "hx": self.hx, "hz": self.hz,
                 "sky": self.sky, "ground": self.ground, "boxes": self.boxes, "props": self.props,
-                "lights": self.lights, "spawns": self.spawns, "points": self.points}
+                "lights": self.lights, "spawns": self.spawns, "points": self.points,
+                **({"closed": 1, "bob": self.bob} if self.closed else {})}
 
 
 E, W = -math.pi / 2, math.pi / 2      # regarder vers l'est / l'ouest
@@ -502,121 +504,280 @@ def terminal():
 
 
 # ==========================================================================
-#  STATION BORÉALE : base arctique, avion écrasé et plateforme radar
+#  ZONE 51 : hangar souterrain, soucoupe, cuves, cellules, contrôle, réacteur
 # ==========================================================================
-def boreale():
-    g = Map("boreale", "Station Boréale", "Base arctique, carlingue écrasée et longues lignes de tir", 37, 28,
-            "arctic", {"m": "snow"}, 21)
-    pan, red, dark, yel = "#dfe5e6", "#b8412f", "#4a555b", "#d9a636"
+def zone51():
+    g = Map("zone51", "Zone 51", "Hangar souterrain, soucoupe et laboratoires secrets", 37, 28, "base", {"m": "floor"}, 51)
+    g.closed, g.trim, g.bob = 1, "metal", [-14, -28, 14, -13]
+    HH, HC, HB, HL = 11, 6.4, 7, 5.2                                     # hangar, cuves et contrôle, quais, petites salles
+    M = 3.4                                                             # passerelles
+    con, pan, dark, stl, yel = "#8b9294", "#c3cbcc", "#3a4448", "#7d888c", "#c99a2e"
+    green, blue, amber, red, orange, violet = "#4dff7a", "#4fd8ff", "#ffb84a", "#ff4a2a", "#ff8a4a", "#a86aff"
 
-    # crêtes rocheuses autour
-    for i in range(20):
-        x = -39 + i * 4.1
-        for z in (-31, 31):
-            g.rock(x + g.rng.uniform(-.8, .8), z + g.rng.uniform(-.6, .6), 6.4, g.rng.uniform(4.6, 8.5), 6, g.rng.random() * 3)
-    for i in range(14):
-        z = -27 + i * 4.1
-        for x in (-40, 40):
-            g.rock(x + g.rng.uniform(-.6, .6), z, 6, g.rng.uniform(4.6, 8), 6.4, g.rng.random() * 3)
-    for z in (-28.6, 28.6):
-        g.hit(0, z, 80, .6, 12)
-    for x in (-37.6, 37.6):
-        g.hit(x, 0, .6, 60, 12)
+    # --- murs : soubassement, liseré de couleur du secteur, panneaux
+    def wall(x0, z0, x1, z1, h, ops=(), t=con, band=amber, m="panel"):
+        a = math.hypot(x1 - x0, z1 - z0)
+        g.wall(x0, z0, x1, z1, 1.1, 0, .46, "concrete", "#6f7778", [o[:4] for o in ops])
+        cut = lambda lo: [(o[0], o[1], max(-1, o[2] - lo), o[3] - lo) for o in ops if o[3] > lo]
+        g.wall(x0, z0, x1, z1, .10, 1.1, .48, "metal", band, cut(1.1))
+        g.wall(x0, z0, x1, z1, h - 1.2, 1.2, .40, m, t, cut(1.2))
+        ux, uz = (x1 - x0) / a, (z1 - z0) / a
+        for c, w, lo, hi in (o[:4] for o in ops):                         # encadrements blindés, sauf portes hautes (posées à part)
+            g.prop("cadre", x0 + ux * c, z0 + uz * c, lo, 0 if abs(ux) > .5 else Q, L=w, h=hi - lo, e=.46, t=band)
+        n = max(1, round(a / 4.6))
+        for i in range(n + 1):                                          # nervures verticales
+            c = min(a - .3, max(.3, i * a / n))
+            if all(abs(c - o[0]) > o[1] / 2 + .55 for o in ops):
+                x, z = x0 + ux * c, z0 + uz * c
+                g.box(x, z, .28 if abs(ux) > .5 else .62, .62 if abs(ux) > .5 else .28, h, m="metal", t="#59656a", c=0)
 
-    # --- laboratoire central, deux niveaux
-    g.building(-9, -6, 9, 6, 2 * FLOOR + .9, m="panel", t=pan, trim=dark,
-               w=[(1.5, 1.8, 0, 2.4, "door"), (-3, 1.6, 4.4, 5.7, "win")], e=[(-1.5, 1.8, 0, 2.4, "door"), (3, 1.6, 4.4, 5.7, "win")],
-               n=[(3, 1.8, 0, 2.4, "door"), (-4, 2.4, 1.05, 2.2, "win"), (-5, 2.4, 4.4, 5.7, "win"), (3, 2.4, 4.4, 5.7, "win")],
-               s=[(-3, 1.8, 0, 2.4, "door"), (4.4, 2.4, 1.05, 2.2, "win"), (-5, 2.4, 4.4, 5.7, "win"), (3, 1.7, 3.4, 5.7, "door")])
-    for r in ((-9.12, -6.12, 9.12, -5.98), (-9.12, 5.98, 9.12, 6.12), (-9.12, -6, -8.98, 6), (8.98, -6, 9.12, 6)):
-        g.rect(*r, .5, FLOOR - .55, m="panel", t=red, c=0)
-    g.rect(-8.7, -5.7, 8.7, 5.7, .03, m="metal", t="#9aa6aa", c=0)
-    L = g.stairs(-2.2, -4.95, "w", 1.4, 0, FLOOR, m="metal", t="#8a9296")
-    g.slab(-8.7, -5.7, 8.7, 5.7, FLOOR, hole=(-2.2 - L, -5.7, -3.2, -4.2), m="metal", t="#a9b4b7")
-    g.rect(-2.2 - L, -4.2, -3.2, -4.1, 1, FLOOR, m="metal", t=yel); g.rect(-3.2, -5.7, -3.1, -4.1, 1, FLOOR, m="metal", t=yel)
-    g.slab(-8.7, -5.7, 8.7, 5.7, 2 * FLOOR, m="panel", t=pan)
-    g.wall(1, -5.7, 1, 2, FLOOR - .25, th=.2, m="panel", t="#c5d0d3", ops=[(5.4, 1.7, 0, 2.3, "door")], trim=dark)
-    g.wall(-1.5, 1, -8.7, 1, 1.1, th=.2, m="panel", t=red)
-    # passerelle vers le toit du garage
-    g.rect(2, 6, 4, 11, .2, FLOOR - .2, m="metal", t="#8a9296")
-    for x in (2, 3.92):
-        g.rect(x, 6, x + .08, 11, .95, FLOOR, m="metal", t=yel)
-    g.prop("console", 7.9, -4.4, 0, Q); g.hit(7.9, -4.4, .9, 2, 1.1, 0, 0, "metal")
-    g.prop("console", -8, 4.2, 0, -Q); g.hit(-8, 4.2, .9, 2, 1.1, 0, 0, "metal")
-    g.prop("table", 5, .8, 0, 0); g.hit(5, .8, 1.6, .9, .78, 0, 0, "wood")
-    g.crate(7.8, 4.8, 1.1); g.crate(-7.8, -2.4, 1); g.crate(6.6, -4.6, 1, FLOOR); g.crate(-7.4, 4.6, 1.1, FLOOR); g.crate(0, 1.4, 1, FLOOR)
-    for p in ((-5, 3, 2), (5, 3, -2.6), (5, 3, 3.4), (-4, 6.4, 1), (4, 6.4, 0)):
-        g.light(*p, "#dff1ff", 13, 11); g.prop("striplight", p[0], p[2], p[1])
-    g.prop("dome", -4.6, 0, 2 * FLOOR); g.prop("antenna", 7, -4.4, 2 * FLOOR)
+    door = lambda c, w=2.4, h=2.7: (c, w, 0, h)
+    # enceinte
+    wall(-37, -28.2, -14, -28.2, HL, band=amber); wall(-14, -28.2, 14, -28.2, HC, band=green); wall(14, -28.2, 37, -28.2, HB, band=violet)
+    wall(-37, 28.2, -14, 28.2, HL, band=amber); wall(-14, 28.2, 14, 28.2, HC, band=blue); wall(14, 28.2, 37, 28.2, HB, band=orange)
+    for s in (-1, 1):
+        wall(s * 37.2, -28.2, s * 37.2, 28.2, HB, band=amber, m="concrete", t="#8d9290")
+    # cloisons nord et sud des salles (percées vers le hangar et les quais)
+    for s in (-1, 1):
+        z = s * 13
+        a, b, c = (amber, green, violet) if s < 0 else (amber, blue, orange)
+        wall(-37, z, -14, z, HB, [door(7), door(18)], band=a, m="concrete", t="#8d9290")
+        wall(-14, z, 14, z, HH, [door(9), door(19), (14, 2.0, M, M + 2.5)], band=b, m="concrete", t="#8d9290")
+        wall(14, z, 37, z, HB, [door(5), door(16)], band=c, m="concrete", t="#8d9290")
+        x = s * 14                                                      # murs ouest et est du hangar et des salles centrales
+        wall(x, -28, x, -13.2, HB, [door(7.6)], band=green)
+        wall(x, -12.8, x, 12.8, HH, [door(12.8, 5, 4.4), door(19.8 if s < 0 else 5.8)], band=red, m="concrete", t="#8d9290")
+        wall(x, 13.2, x, 28, HB, [door(7.2)], band=blue)
+    # plafonds
+    for x0, x1, z0, z1, h, m, t in ((-37, -14, -28, -13, HL, "panel", "#9aa3a5"), (-14, 14, -28, -13, HC, "panel", "#8b9496"), (14, 37, -28, -13, HB, "cliff", "#8a8078"),
+                                    (-37, -14, -13, 13, HB, "concrete", "#7d8486"), (-14, 14, -13, 13, HH, "corrugated", "#596164"), (14, 37, -13, 13, HB, "concrete", "#7d8486"),
+                                    (-37, -14, 13, 28, HL, "panel", "#9aa3a5"), (-14, 14, 13, 28, HC, "panel", "#8b9496"), (14, 37, 13, 28, HB, "concrete", "#7d8486")):
+        g.rect(x0 - .1, z0 - .1, x1 + .1, z1 + .1, .3, h, m=m, t=t)
 
-    # --- garage sud, toit praticable
-    g.building(-7, 11, 9, 19, FLOOR, m="corrugated", t=red, trim=dark,
-               n=[(-3.5, 1.7, 0, 2.4, "door")], w=[(15, 3.4, 0, 2.7, "door")], e=[(15, 3.4, 0, 2.7, "door")],
-               s=[(4, 1.7, 0, 2.4, "door"), (-2, 2, 1.05, 2.2, "win")])
-    g.rect(-6.7, 11.3, 8.7, 18.7, .03, m="concrete", t="#a4adaf", c=0)
-    g.slab(-6.7, 11.3, 8.7, 18.7, FLOOR, m="metal", t="#aeb9bc")
-    g.building(-7, 11, 9, 19, .9, y=FLOOR, m="corrugated", t=red, n=[(3, 2, 0, .9)], e=[(17.6, 1.5, 0, .9)])
-    L = g.stairs(9.75, 11.6, "s", 1.5, 0, FLOOR, m="metal", t="#8a9296")
-    g.rect(9, 11.6 + L, 10.5, 18.4, FLOOR, m="metal", t="#8a9296")
-    g.car(1.5, 15, Q, "#d9a636", "snowcat"); g.crate(-6, 18, 1.1); g.crate(7.7, 12.2, 1.1); g.barrel(-5.9, 12, t=red); g.barrel(-5.2, 11.9, t=yel)
-    g.crate(-4, 13, 1.1, FLOOR); g.sandbags(-2, 17.8, 2.6, 0, .9, FLOOR); g.prop("acunit", 6.4, 13, FLOOR); g.hit(6.4, 13, 1, .8, .9, FLOOR, 0, "metal")
-    for x in (-3.5, 5.5):
-        g.light(x, 3, 15, "#ffe2b0", 13, 11); g.prop("striplight", x, 15, 3)
+    def neon(x, z, y, L=3.2, r=0, t="#e6f4f6", p=15, d=13, c=0):
+        g.prop("neon", x, z, y - .12 - c, r, L=L, t=t, c=c)
+        g.light(x, y - .45 - c, z, t, p, d)
 
-    # --- baraquements ouest et est
-    for s, t in ((-1, red), (1, "#3a6f86")):
-        x0, x1 = sorted((s * 27, s * 17))
-        g.building(x0, -15, x1, -8, 3.2, m="panel", t=t, trim=dark,
-                   s=[(s * 24.4, 1.7, 0, 2.3, "door"), (s * 20, 1.8, 1.05, 2.2, "win")], n=[(s * 20, 1.7, 0, 2.3, "door"), (s * 24, 1.8, 1.05, 2.2, "win")],
-                   **{("e" if s < 0 else "w"): [(-11.5, 1.6, 1.05, 2.2, "win")]})
-        g.slab(x0, -15, x1, -8, 3.4, th=.25, m="snow")
-        g.rect(x0 + .3, -14.7, x1 - .3, -8.3, .03, m="wood", t="#b9a88c", c=0)
-        g.prop("bunk", s * 26, -13.6, 0, 0); g.hit(s * 26, -13.6, 1, 2, 1.7, 0, 0, "wood"); g.crate(s * 18, -14, 1); g.barrel(s * 18, -8.9)
-        g.prop("table", s * 22, -11.6, 0, .4); g.hit(s * 22, -11.6, 1.6, .9, .78, 0, .4, "wood")
-        g.light(s * 22, 2.8, -11.5, "#ffe2b0", 13, 10); g.prop("striplight", s * 22, -11.5, 2.9)
+    # ------------------------------------------------------------------ hangar central
+    g.prop("soucoupe", 0, 0)
 
-    # --- avion écrasé au nord
-    g.prop("plane", 0, -18.6, 0, Q)
-    g.hit(0, -20.45, 15, .3, 3.2, 0, 0, "metal"); g.hit(-5.2, -16.75, 4.6, .3, 3.2, 0, 0, "metal"); g.hit(3.6, -16.75, 7.8, .3, 3.2, 0, 0, "metal")
-    g.hit(0, -18.6, 15, 3.6, .3, 3.1, 0, "metal")
-    g.hit(-2, -24.6, 4, 6.4, .8, 0, .12, "metal")
-    g.crate(5, -19.4, 1); g.crate(-5.2, -17.9, .9); g.crate(1.4, -19.6, .8)
+    def disc(x, z, r, h, y, m="metal"):
+        for i in range(4):
+            g.hit(x, z, r * 1.94, r * .80, h, y, i * Q / 2, m)
+    for r, y0, y1 in ((5.5, 3.12, 3.46), (4.6, 2.86, 3.58), (3.5, 2.56, 3.76), (2.5, 2.30, 4.02), (1.85, 4.0, 5.30)):
+        disc(0, 0, r, y1 - y0, y0)
+    for i in range(4):
+        a = (i + .5) * Q
+        g.hit(math.cos(a) * 3.7, math.sin(a) * 3.7, .42, .42, 2.5, 0, -a, "metal")
+        g.prop("projo", math.cos(a) * 9.0, math.sin(a) * 8.6, 0, math.atan2(-math.cos(a), -math.sin(a)), t="#f2fbff"); g.light(math.cos(a) * 8.6, 1.9, math.sin(a) * 8.2, "#e8f6ff", 13, 11)
+    g.prop("marque", 0, 0, .012, R=6.4, t="#d9a636")
+    g.light(0, 1.7, 0, "#7feaff", 9, 8)
+    for x, z in ((3.1, 0), (-3.1, 0), (0, 3.1), (0, -3.1)):
+        g.light(x, 1.6, z, "#4fd8ff", 2.4, 6)
+    # passerelles nord et sud, escaliers, accès au dos de la soucoupe
+    for s in (-1, 1):
+        f = lambda a, b: (min(s * a, s * b), max(s * a, s * b))
+        z0, z1 = f(12.8, 10.6); g.rect(-13.8, z0, 13.8, z1, .2, M - .2, m="metal", t="#8a9296")
+        for e, way in ((-1, "w"), (1, "e")):
+            L = g.stairs(e * 7, s * 9.9, way, 1.4, 0, M, m="metal", t="#8a9296")
+            z0, z1 = f(10.6, 9.2); g.rect(e * (7 + L), z0, e * 13.8, z1, .2, M - .2, m="metal", t="#8a9296")
+            z0, z1 = f(9.26, 9.2); g.rect(e * 7.4, z0, e * 13.8, z1, .08, M + .92, m="metal", t=yel, c=0)
+            z0, z1 = f(10.6, 10.52); g.rect(e * 1.1, z0, e * 6.7, z1, 1, M, m="metal", t=yel)
+        z0, z1 = f(10.6, 5.05); g.rect(-.9, z0, .9, z1, .16, M - .16, m="metal", t="#8a9296")
+        for e in (-1, 1):
+            g.rect(e * .9, z0, e * .84, z1, .06, M + .94, m="metal", t=yel, c=0)
+            for q in (5.3, 7.0, 8.7, 10.3):
+                g.box(e * .87, s * q, .06, .06, .94, M, m="metal", t=yel, c=0)
+        for e in (-1, 1):                                               # tubes sous la passerelle, derrière les escaliers
+            neon(e * 9.2, s * 11.7, M - .2, 2.6, 0, "#ffdfae", 6.5, 9)
+        g.crate(s * 9.4, s * 12.34, .8, M); g.crate(-s * 4.6, s * 12.34, .8, M); g.barrel(-s * 11, s * 12.42, M, "#9c3b2e")
+    # charpente, pont roulant, grands luminaires
+    for z in (-10, -5, 0, 5, 10):
+        g.prop("poutre", 0, z, HH - 1.0, L=27.4)
+    g.prop("pont", 0, 2.6, HH - 1.4, L=27, o=-7.4, c=3.4)
+    for x in (-9, 0, 9):
+        for z in (-7.5, 7.5):
+            g.prop("hublot", x, z, HH - 1.7, c=1.2, t="#ffe6bc"); g.light(x, HH - 2, z, "#ffdfae", 34, 17)
+    for z in (-12.2, 12.2):
+        g.prop("tuyaux", 0, z, HH - 2.6, L=27, nb=4)
+    g.prop("ventilo", -8.4, -12.68, 8.2, 0, R=1.35); g.prop("ventilo", 8.4, 12.68, 8.2, math.pi, R=1.35)
+    g.prop("panneau51", 0, -12.62, 8.1, 0, w=4.2, c=0); g.prop("panneau51", 0, 12.62, 8.1, math.pi, w=4.2, c=7)
+    # couverts
+    g.prop("forklift", 9.6, 4.6, 0, 2.2); g.hit(9.6, 4.6, 1.2, 2.4, 1.9, 0, 2.2, "metal")
+    g.prop("forklift", -9.8, -4.4, 0, -.9); g.hit(-9.8, -4.4, 1.2, 2.4, 1.9, 0, -.9, "metal")
+    for s in (-1, 1):
+        g.crate(s * 7.4, -s * 6.6, 1.3); g.crate(s * 8.5, -s * 6.9, 1); g.crate(s * 7.5, -s * 6.6, .9, 1.3); g.barrier(s * 10.4, s * .4, Q, "#c9a43c"); g.crate(s * 3.4, s * 7.6, 1.2); g.barrel(s * 4.5, s * 7.9, t="#c9a43c")
+        g.prop("mdl", s * 12.6, -s * 4.2, 0, s * Q, n="portable_generator"); g.hit(s * 12.6, -s * 4.2, 1.1, 1.0, .9, m="metal")
+        g.prop("mdl", s * 12.9, s * 4.4, 0, s * -Q, n="steel_frame_shelves_03"); g.hit(s * 12.9, s * 4.4, .7, 1.6, 1.9, m="metal")
+        g.prop("raies", s * 12.9, 0, .012, Q, L=5)
 
-    # --- héliport surélevé à l'est, citernes à l'ouest
-    g.rect(18, 12, 30, 23, 1.0, m="concrete", t="#b9c2c4"); g.rect(19, 13, 29, 22, .02, 1.0, m="asphalt", c=0)
-    g.prop("helipad", 24, 17.5, 1.03)
-    g.stairs(16.48, 17.5, "e", 2.6, 0, 1, m="concrete", t="#b9c2c4"); g.stairs(24, 10.48, "s", 2.6, 0, 1, m="concrete", t="#b9c2c4")
-    g.stairs(31.52, 20, "w", 2.4, 0, 1, m="concrete", t="#b9c2c4")
-    g.crate(20, 21, 1.2, 1); g.crate(27.8, 14.2, 1.2, 1); g.crate(26.6, 13.9, .9, 1); g.sandbags(20, 15, 2.2, Q, .9, 1); g.sandbags(27.6, 20.4, 2.2, .5, .9, 1)
-    for x, z in ((-23, 14), (-23, 20.4)):
-        g.prop("tank", x, z); g.hit(x, z, 4.1, 4.1, 3.6, 0, 0, "metal"); g.hit(x, z, 4.1, 4.1, 3.6, 0, Q / 2, "metal")
-    g.rect(-26.6, 10.6, -19.4, 11, .9, m="concrete", t="#b9c2c4"); g.rect(-19.4, 14.6, -19, 23.6, .9, m="concrete", t="#b9c2c4")
-    g.barrel(-18.2, 13.4, t=red); g.barrel(-18, 14.1, t=yel); g.crate(-15, 20.6, 1.3); g.crate(-14, 21.4, 1); g.container(-12.6, 14, 0, 0, "#3a6f86", True)
-    g.container(13.6, -9.6, .25, 0, red, False)
+    # ------------------------------------------------------------------ salle des cuves (nord)
+    def cuve(x, z, n, s=1.0, t=green, a=0, r=0):
+        g.prop("cuve", x, z, 0, r, s, t, n=n, H=HC, a=a)
+        w = (.80 * s + .22) * 1.86
+        g.hit(x, z, w, w * .42, 3.2 * s, 0, r, "metal"); g.hit(x, z, w * .42, w, 3.2 * s, 0, r, "metal"); g.hit(x, z, w * .76, w * .76, 3.2 * s, 0, r, "metal")
+        g.light(x, .3 + 2.45 * s, z, t, 4.2 * s, 6 * s)
+        for e in (-1, 1):                                               # lueur sur le sujet, puis dans la salle
+            g.light(x + e * .5 * s, 1.2 * s, z + (.5 if z < -21 else -e * .4) * s, t, 2.6 * s, 5 * s)
+    cuve(0, -20.4, "alien_cuve", 1.42, a=0)
+    for i, (x, n) in enumerate(((-11.6, "alien_poulpe"), (-8.2, "alien_cuve"), (-4.8, "alien_cuve"), (4.8, "alien_cuve"), (8.2, "alien_poulpe"), (11.6, "alien_cuve"))):
+        cuve(x, -26.4, n, 1.0, green if i != 4 else "#3affc8", a=.5 - i * .2)
+    for x, z, n, a in ((-7.6, -21.4, "alien_cuve", 2.4), (7.6, -19.4, "alien_cuve", -.8)):
+        cuve(x, z, n, 1.0, green, a, r=.4)
+    g.rect(-13.8, -27.9, 13.8, -13.2, .025, m="metal", t="#59656a", c=0)
+    g.rect(-6.7, -15.3, 7.5, -13.2, .2, M - .2, m="metal", t="#8a9296")
+    L = g.stairs(-12.0, -14.35, "e", 1.6, 0, M, m="metal", t="#8a9296")
+    for a, b in ((-6.6, -1.6), (1.6, 7.4)):
+        g.rect(a, -15.3, b, -15.22, 1, M, m="metal", t=yel)
+    g.rect(7.42, -15.3, 7.5, -13.2, 1, M, m="metal", t=yel)
+    g.prop("pupitre", -3.6, -24.4, 0, math.pi); g.hit(-3.6, -24.5, 2.4, 1.5, 1.1, m="metal"); g.prop("pupitre", 3.6, -24.4, 0, math.pi); g.hit(3.6, -24.5, 2.4, 1.5, 1.1, m="metal")
+    g.prop("pupitre", 11.2, -16.2, 0, -Q); g.hit(11.1, -16.2, 1.5, 2.4, 1.1, m="metal")
+    for x, z in ((12.9, -23.6), (12.9, -22.7), (-12.9, -23.4)):
+        g.prop("serveur", x, z, 0, -Q if x > 0 else Q); g.hit(x, z, 1, .84, 2.1, m="metal")
+    g.prop("mdl", -10.4, -17.6, 0, .4, n="propane_tank"); g.crate(-4.6, -17.4, 1.1); g.crate(4.4, -22.0, 1); g.prop("fut51", -11.2, -18.0, 0, 0, t="#c9a43c"); g.hit(-11, -17.9, 1.1, .8, .9, m="metal")
+    g.prop("panneau51", -10.9, -13.27, 2.2, math.pi, w=1.5, c=1); g.prop("panneau51", 10.9, -13.27, 2.2, math.pi, w=1.5, c=7); g.prop("panneau51", -8, -12.72, 1.9, 0, w=1.1, c=1); g.prop("panneau51", 8, -12.72, 1.9, 0, w=1.1, c=1)
+    for x in (-10.5, 0, 10.5):
+        neon(x, -23.4, HC, 3, 0, "#d2ffe0", 7, 11, .3)
+    for x in (-9, 9):
+        neon(x, -17.4, HC, 3, 0, "#d2ffe0", 7, 11, .3)
+    g.light(0, 2.4, -14.4, "#d2ffe0", 4, 7); g.prop("neon", 0, -14.4, 3.08, L=2.4, t="#d2ffe0", c=0)
+    g.prop("tuyaux", 0, -27.6, 4.9, L=27, nb=3); g.prop("gaine", 0, -16.6, 5.7, L=27)
 
-    # --- couverts naturels
-    for x, z, w, h, d, r in ((-14, -1, 3, 1.7, 2.2, .4), (14, 1.6, 3.2, 1.8, 2.2, 1.2), (-21, 3, 3.4, 2.4, 2.4, .9), (21, -2.6, 3.2, 2.2, 2.6, .2),
-                             (-12.5, -13.6, 2.8, 2, 2.2, 2), (15.4, -19, 3.6, 2.6, 2.6, .5), (-17, -21.4, 3.8, 2.8, 3, 1), (24, -21.6, 3.4, 2.4, 2.8, 2.2),
-                             (-1.6, 23.6, 3, 1.9, 2.2, .3), (13.4, 23.6, 3.2, 2.2, 2.4, 1.5), (-26.6, -21, 3, 2, 2.4, .2), (22, 5.4, 2.6, 1.5, 2, .4)):
+    # ------------------------------------------------------------------ salle de contrôle (sud)
+    g.rect(-13.8, 13.2, 13.8, 27.9, .025, m="metal", t="#4a555b", c=0)
+    g.prop("ecrans", 0, 27.78, 1.5, math.pi, nx=5, ny=2, w=2.6, h=1.95, c=[8, 1, 5, 14, 7, 2, 4, 0, 12, 10])
+    for s in (-1, 1):
+        g.prop("ecrans", s * 9.9, 27.78, 1.5, math.pi, nx=3, ny=3, w=1.7, h=1.28)
+        g.prop("ecrans", s * 13.62, 25.0, 1.3, -s * Q, nx=3, ny=2, w=1.7, h=1.28)
+        g.prop("ecrans", s * 13.62, 16.6, 1.5, -s * Q, nx=2, ny=2, w=1.5, h=1.13)
+        for x in (5.3, 8.4):
+            g.prop("pupitre", s * x, 24.0, 0, math.pi); g.hit(s * x, 23.8, 2.4, 1.5, 1.1, m="metal")
+        g.prop("pupitre", s * 7.6, 19.6, 0, math.pi); g.hit(s * 7.6, 19.4, 2.4, 1.5, 1.1, m="metal")
+        g.prop("serveur", s * 12.9, 21.9 + s * .1, 0, -s * Q); g.hit(s * 12.9, 21.9 + s * .1, 1, .84, 2.1, m="metal")
+    g.prop("pupitre", 0, 24.4, 0, math.pi); g.hit(0, 24.2, 2.4, 1.5, 1.1, m="metal")
+    g.prop("holo", 0, 19.8); disc(0, 19.8, 1.5, .94, 0)
+    g.light(0, 2.0, 19.8, blue, 6, 8)
+    g.rect(-7.5, 13.2, 6.7, 15.3, .2, M - .2, m="metal", t="#8a9296")
+    g.stairs(12.0, 14.35, "w", 1.6, 0, M, m="metal", t="#8a9296")
+    for a, b in ((-7.4, -1.6), (1.6, 6.6)):
+        g.rect(a, 15.22, b, 15.3, 1, M, m="metal", t=yel)
+    g.rect(-7.5, 13.2, -7.42, 15.3, 1, M, m="metal", t=yel)
+    for x in (-6.5, 0, 6.5):
+        g.light(x, 3.0, 26.0, "#62d6f2", 9, 9)
+    for s in (-1, 1):
+        g.light(s * 11.6, 2.6, 24.6, "#62d6f2", 5, 7); neon(s * 8, 21.6, HC, 3, 0, "#cfeaff", 6, 11, .3); neon(s * 9.5, 16.6, HC, 2.4, 0, "#cfeaff", 5, 10, .3)
+    g.light(0, 2.4, 14.4, "#cfeaff", 4, 7); g.prop("neon", 0, 14.4, 3.08, L=2.4, t="#cfeaff", c=0)
+    g.crate(-11.8, 14.6, 1.1); g.crate(-10.6, 14.4, .9); g.crate(3.6, 17.4, 1); g.prop("gaine", 0, 17.6, 5.7, L=27)
+    g.prop("panneau51", -8, 12.72, 1.9, math.pi, w=1.1, c=2); g.prop("panneau51", 8, 12.72, 1.9, math.pi, w=1.1, c=2); g.prop("panneau51", 9.6, 13.27, 5.0, 0, w=1.6, c=2)
+
+    # ------------------------------------------------------------------ cellules (nord-ouest)
+    g.rect(-36.9, -27.9, -14.2, -13.2, .025, m="concrete", t="#c3ccce", c=0)
+    CELL = [(-33.9, "alien_debout", .1, .3, blue), (-28.7, "alien_assis", -.9, -.5, blue), (-23.5, "nid", 0, 0, violet), (-18.0, "alien_debout", .6, -.35, blue)]
+    for x in (-31.3, -26.1, -20.9):
+        g.rect(x - .15, -28, x + .15, -24.3, 3.2, m="panel", t=pan)
+    g.rect(-36.95, -24.5, -36.35, -24.1, 3.2, m="panel", t=pan); g.rect(-15.05, -24.5, -14.2, -24.1, 3.2, m="panel", t=pan)
+    g.rect(-36.95, -28, -14.2, -24.1, .25, 3.2, m="panel", t="#8b9496")
+    for x, n, dx, r, t in CELL:
+        w = 4.7 if x > -30 and x < -20 else 5.0 if x < -30 else 5.6
+        g.prop("champ", x, -24.3, 0, 0, L=w, h=3.0, t=t); g.hit(x, -24.3, w + .3, .16, 3.2, m="metal")
+        g.prop("neon", x, -26.2, 3.12, L=2, t="#eaf8ff" if t == blue else "#c9a8ff"); g.light(x, 2.7, -26.0, "#e2f4ff" if t == blue else "#b07cff", 9 if t == blue else 6, 7)
+        if n == "nid":
+            for q, w2, s in ((-1.4, -26.9, 1.1), (-.5, -25.9, .9), (.9, -26.7, 1.25), (1.7, -25.7, .85), (.2, -27.2, 1)):
+                g.prop("mdl", x + q, w2, 0, q * 3, s, n="alien_oeuf")
+            g.prop("flore", x - 1.8, -25.6, 0, 0, .9, violet); g.prop("flore", x + .3, -25.2, 0, 0, .6, violet); g.prop("flore", x + 1.9, -27.1, 0, 0, 1.2, violet)
+        else:
+            g.prop("mdl", x + dx, -25.2 if n == "alien_debout" else -26.6, 0, r, 1.3, n=n)
+            g.box(x - 1.6, -27.4, 1.7, .8, .45, m="metal", t="#aab6ba", c=0)
+        g.prop("panneau51", x + w / 2 - .5, -24.16, 3.55, 0, w=.62, c=3 if t == blue else 6)
+    g.prop("examen", -28.4, -19.6, 0, Q, n="alien_couche"); g.hit(-28.4, -19.6, 2.1, .95, 1.0, m="metal"); g.hit(-28.2, -18.7, .7, .56, .92, m="metal")
+    g.prop("examen", -21.0, -18.4, 0, Q + .3); g.hit(-21.0, -18.4, 2.1, .95, .95, 0, .3, "metal")
+    g.light(-28.5, 2.1, -19.6, "#f4fbff", 7, 6); g.light(-21.1, 2.1, -18.4, "#f4fbff", 6, 6)
+    for x, z in ((-33.4, -21), (-24.6, -21.4), (-17.4, -21.2), (-30.6, -15.6), (-19.6, -15.2)):
+        neon(x, z, HL, 3, 0, "#e6f6ff", 8, 10)
+    g.prop("pupitre", -24.8, -14.2, 0, math.pi); g.hit(-24.8, -14.4, 2.4, 1.5, 1.1, m="metal"); g.prop("serveur", -15.1, -17.0, 0, -Q); g.hit(-15.1, -17.0, 1, .84, 2.1, m="metal"); g.prop("serveur", -15.1, -16.1, 0, -Q); g.hit(-15.1, -16.1, 1, .84, 2.1, m="metal")
+    g.crate(-32.4, -17.4, 1.1); g.crate(-25.0, -17.2, 1); g.prop("fut51", -16.4, -22.8, 0, 0, t="#c9a43c"); g.prop("fut51", -15.7, -22.6, 0, 1, t="#59656a"); g.hit(-16.05, -22.7, 1.3, .7, .9, m="metal")
+    g.prop("panneau51", -24.5, -12.72, 2.3, 0, w=1.8, c=3)
+
+    # ------------------------------------------------------------------ épave dans la roche (nord-est)
+    g.rect(14.2, -27.9, 36.9, -13.2, .025, m="dirt", t="#9a8d7d", c=0)
+    for x0, z0, x1, z1 in ((14.2, -28, 37, -27.7), (36.7, -27.8, 37, -13.2)):
+        g.rect(x0, z0, x1, z1, HB, m="cliff", t="#9a8f84", c=0)
+    g.prop("epave", 26.4, -21.8, 0, 0, .8)
+    for i in range(11):                                                 # la coque monte vers le fond : marches invisibles
+        q = 4.2 - i * .8
+        g.hit(26.4, -21.8 + q, max(2.4, 2 * math.sqrt(max(.1, 20.2 - q * q))), .8, max(.12, .65 + 1.05 - q * .42), m="metal")
+    g.hit(26.2, -22.7, 3.0, 2.6, 3.0, m="metal")
+    for x, z, w, h, d, r in ((16.6, -26.6, 3.4, 2.6, 2.6, .4), (21.0, -27.0, 4, 3.4, 2.4, 1.2), (31.8, -26.9, 4.4, 3.0, 2.6, .2), (35.6, -25.8, 3, 4.2, 3.4, 2.1), (35.9, -21.9, 2.4, 2.4, 3.6, .1), (17.4, -15.0, 2.6, 1.6, 2.0, 2.4), (33.6, -14.7, 2.8, 1.8, 2.0, 1.0), (21.2, -17.8, 2.0, 1.3, 1.6, .7)):
         g.rock(x, z, w, h, d, r)
-    for x, z, s in ((-30, -24.6, 1.2), (30.6, -25, 1.1), (-28, 25, 1.2), (31, 26, 1), (-10.6, 25.6, 1.1), (17, 26, 1.2), (-32.4, 8.6, 1), (33.6, 7.6, 1.1), (9.6, -25.8, 1.1)):
-        g.tree("pine", x, z, s)
-    g.sandbags(-28, 0, 3, Q); g.sandbags(28, 1, 3, Q); g.sandbags(-13.4, 6.8, 2.6, .3); g.sandbags(12.8, 7.4, 2.6, -.3)
-    g.crate(-24.6, -3.6, 1.2); g.crate(25.4, 6.4, 1.2); g.crate(-10.6, -9.4, 1.2); g.crate(9.6, -11.8, 1)
-    for x, z in ((-15.5, 9.4), (15.4, -5.4), (-29.4, 17), (29.6, -8)):
-        g.prop("mast", x, z, 0, math.atan2(-x, -z)); g.hit(x, z, .3, .3, 8, m="metal")
+    for x, z, s in ((18.9, -25.4, 1.2), (33.7, -25.0, 1.4), (35.0, -19.4, 1.0), (19.0, -15.3, .8), (30.9, -18.6, .7)):
+        g.prop("flore", x, z, 0, 0, s, violet); g.light(x, .9, z, violet, 2.6, 5)
+    for x, z in ((20.4, -23.0), (32.4, -22.6), (23.4, -16.6), (30.6, -16.9)):
+        g.prop("projo", x, z, 0, math.atan2(26.4 - x, -21.8 - z), t="#ffe9c4"); g.light(x + (26.4 - x) * .10, 1.9, z + (-21.8 - z) * .10, "#ffe2b8", 13, 11)
+    g.light(27, 5.4, -20.6, "#ffe2b8", 16, 14); g.prop("hublot", 27, -20.6, 5.6, t="#ffe2b8", c=1.1); g.light(18.2, 5.2, -20.4, "#ffe2b8", 9, 10); g.prop("hublot", 18.2, -20.4, 5.4, t="#ffe2b8", c=1.3); g.light(33.4, 5.2, -16.6, "#ffe2b8", 9, 10); g.prop("hublot", 33.4, -16.6, 5.4, t="#ffe2b8", c=1.3)
+    g.crate(23.6, -15.4, 1.3); g.crate(24.8, -15.1, 1); g.crate(23.7, -15.4, .9, 1.3); g.crate(16.2, -23.4, 1.1); g.barrel(32.6, -17.6, t="#c9a43c"); g.prop("panneau51", 25.5, -12.72, 2.3, 0, w=1.8, c=5)
+
+    # ------------------------------------------------------------------ réacteur (sud-est)
+    g.rect(14.2, 13.2, 36.9, 27.9, .025, m="metal", t="#59656a", c=0)
+    g.prop("reacteur", 25.6, 21.0, H=HB); disc(25.6, 21.0, 2.2, .5, 0); disc(25.6, 21.0, 1.75, HB - .1, 0)
+    g.light(25.6, 3.2, 18.3, blue, 12, 11); g.light(25.6, 3.2, 23.7, blue, 12, 11); g.light(22.9, 3.2, 21, blue, 12, 11); g.light(28.3, 3.2, 21, blue, 12, 11)
+    g.prop("marque", 25.6, 21.0, .034, R=3.3, t="#d9a636")
+    for x, z in ((18.4, 25.4), (34.0, 25.6)):
+        g.prop("tank", x, z); g.hit(x, z, 4.1, 1.75, 3.6, 0, 0, "metal"); g.hit(x, z, 1.75, 4.1, 3.6, 0, 0, "metal"); g.hit(x, z, 3.1, 3.1, 3.6, 0, 0, "metal")
+    for x, z, r in ((24.6, 14.4, 0), (18.0, 15.6, 0), (31.2, 21.4, Q), (20.4, 20.4, Q)):
+        g.prop("acunit", x, z, 0, r); g.hit(x, z, 1, .9, .9, m="metal")
+    g.crate(30.0, 26.2, 1.2); g.crate(34.6, 14.4, 1.1); g.crate(22.4, 16.6, 1); g.barrel(21.6, 26.2, t="#c9a43c"); g.barrel(22.3, 26.6, t="#9c3b2e"); g.prop("pupitre", 28.6, 27.0, 0, 0); g.hit(28.6, 27.1, 2.4, 1.3, 1.1, m="metal")
+    for z in (14.0, 27.4):
+        g.prop("tuyaux", 25.6, z, 4.6, L=22, nb=5)
+    for x, z in ((17.6, 20.6), (33.4, 21.4), (20.5, 26.4), (30.6, 15.0)):
+        neon(x, z, HB, 2.6, 0, "#ffd9b0", 9, 11, .5)
+    g.prop("panneau51", 25.5, 12.72, 2.3, math.pi, w=1.8, c=4)
+
+    # ------------------------------------------------------------------ réserve (sud-ouest)
+    g.rect(-36.9, 13.2, -14.2, 27.9, .025, m="concrete", t="#8b9294", c=0)
+    for x, z, r in ((-29.6, 17.4, 0), (-29.6, 21.4, 0), (-23.0, 24.6, 0), (-20.4, 17.4, Q)):
+        g.prop("shelf", x, z, 0, r); g.hit(x, z, 3.6, 1, 2.5, 0, r, "wood")
+    g.container(-18.0, 26.2, Q, 0, "#5b6a4f"); g.crate(-24.4, 18.0, 1.3); g.crate(-25.6, 18.4, 1); g.crate(-24.4, 18.0, .9, 1.3); g.crate(-31.4, 25.6, 1.3); g.crate(-32.6, 26.2, 1); g.crate(-16.0, 22.6, 1.1)
+    for i, (x, z) in enumerate(((-27.0, 26.6), (-26.3, 26.9), (-26.6, 26.1))):
+        g.prop("fut51", x, z, 0, i, t=("#c9a43c", "#59656a", "#9c3b2e")[i])
+    g.hit(-26.65, 26.55, 1.3, 1.3, .9, m="metal"); g.prop("pallets", -17.6, 15.0, 0, .2); g.hit(-17.6, 15.0, 1.3, 1.1, .9, 0, .2, "wood"); g.prop("mdl", -32.8, 15.0, 0, .5, n="hand_truck")
+    for x, z in ((-33, 19.4), (-26, 21.4), (-18.6, 21.2), (-26, 15.4), (-33, 25.4)):
+        neon(x, z, HL, 3, 0, "#fff0d6", 9, 11)
+    for x, z, c in ((-33.4, 13.27, 0), (-24.5, 13.27, 0)):
+        g.prop("panneau51", x, z, 2.4, c, w=1.4, c=6)
+
+    # ------------------------------------------------------------------ quais ouest et est (départs)
+    for s in (-1, 1):
+        g.prop("sas", s * 36.9, 0, 0, -s * Q, L=7, h=5.0)
+        g.prop("raies", s * 33.4, 0, .012, Q, L=9); g.prop("marque", s * 26, -4.6, .012, 0, L=20, t="#d9a636"); g.prop("marque", s * 26, 4.6, .012, 0, L=20, t="#d9a636")
+        g.container(s * 21.2, s * 7.0, 0, 0, "#6f9a78" if s < 0 else "#c08a3e"); g.container(s * 21.4, -s * 9.4, Q, 0, "#8f9ea4", True)
+        g.crate(s * 17.4, 0, 1.4); g.crate(s * 17.4, 0, 1, 1.4); g.barrier(s * 20.8, s * 1.8, Q); g.barrier(s * 24.6, -s * 4.0, 0)
+        g.crate(s * 27.8, s * 6.8, 1.3); g.crate(s * 29.0, s * 7.2, 1); g.crate(s * 27.0, -s * 8.2, 1.2); g.barrel(s * 25.8, s * 11.6, t="#c9a43c"); g.barrel(s * 26.5, s * 11.9)
+        g.sandbags(s * 28.6, .2, 3, Q); g.prop("fut51", s * 16.0, -s * 11.4, 0, 0, t="#c9a43c"); g.prop("fut51", s * 16.7, -s * 11.8, 0, 1, t="#59656a"); g.hit(s * 16.35, -s * 11.6, 1.3, .9, .9, m="metal")
+        for x in (18.5, 25.5, 32.5):
+            for z in (-6.8, 6.8):
+                neon(s * x, z, HB, 3.4, 0, "#ffe2b0" if z * s < 0 else "#dcefff", 12, 13, .4)
+        for z in (-12.5, 12.5):
+            g.prop("tuyaux", s * 25.6, z, 5.1, L=22, nb=3)
+        g.prop("gaine", s * 25.6, 0, 6.5, L=22)
+        for z in (-5.2, 5.2):
+            g.light(s * 35.6, 4.6, z, red, 5, 7)
+        g.prop("panneau51", s * 13.72, 4.4, 5.4, -s * Q, w=2.4, c=0); g.prop("panneau51", s * 14.28, -4.4, 5.0, s * Q, w=2.4, c=0)
+    g.car(-28.6, -9.6, Q + .06, "#5f6a58", "truck"); g.car(28.6, 9.6, Q + .06, "#4f5a66", "truck")
 
     for s in (-1, 1):
         k = "a" if s < 0 else "b"
-        for z in (-19, -14, -9, -4, 1, 5, 10, 15, 20):
-            g.spawns[k].append([s * 33.6, 0, z, E if s < 0 else W])
-    g.spawns["ffa"] = [[-33, 0, -18, E], [-33, 0, 1, E], [-33, 0, 20, E], [33, 0, -18, W], [33, 0, 1, W], [33.5, 0, 14, W], [-5, 0, 3.6, 0],
-                       [5, 0, 4, 0], [5, FLOOR, 2, 0], [-5, 0, 17, 0], [0, FLOOR, 15, 0], [-22, 0, -9.4, 0], [22, 0, -13.4, 0], [24, 1, 19, 0],
-                       [-9, 0, -23, 0], [10, 0, -22, 0], [-15, 0, 24.5, 0], [6, 0, 23, 0]]
-    g.points = [["A", -22, 0, -10], ["B", -1.4, 0, 3.4], ["C", 24, 1, 17.5]]
+        for z in (-22, -16, -7, -3.5, 1.5, 5, 16.6, 19.6, 22.6):
+            g.spawns[k].append([s * 34.6, 0, z, E if s < 0 else W])
+    g.spawns["b"][0] = [33.6, 0, -19.4, W]; g.spawns["b"][1] = [30.6, 0, -14.8, W]
+    g.spawns["ffa"] = [[-34.4, 0, -20, E], [-34, 0, 2.4, E], [-34, 0, 22, E], [31.4, 0, -15, W], [34, 0, -2.4, W], [34.6, 0, 21.4, W], [-10.4, 0, 2.6, E], [10.6, 0, -2.8, W],
+                       [-12.5, M, -11.5, 0], [12.5, M, 11.5, math.pi], [-2.6, 0, -16.6, 0], [10.6, 0, -23.4, W], [-2.8, 0, 16.8, 0], [11.4, 0, 18, W], [-22, 0, -21.6, 0], [-27, 0, 23.6, 0], [22, 0, 23.6, 0], [18.4, 0, -21.4, 0]]
+    for p in g.props:                                                   # panneaux devant les nervures des murs
+        if p["k"] == "panneau51":
+            p["x"] = round(p["x"] + math.sin(p["r"]) * .1, 3); p["z"] = round(p["z"] + math.cos(p["r"]) * .1, 3)
+    g.points = [["A", -17.6, 0, -18.4], ["B", 0, 0, 0], ["C", 21.6, 0, 18.4]]
     return g
 
 
 def all_maps():
     import island                                           # la grande map importe ce fichier : on la charge ici
-    return {**{m.id: m.out() for m in (qasr(), terminal(), boreale())}, "ile": island.data()}
+    return {**{m.id: m.out() for m in (qasr(), terminal(), zone51())}, "ile": island.data()}

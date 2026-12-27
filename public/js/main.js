@@ -27,7 +27,7 @@ const app = window.app = {
   skinOf(w) { const s = this.S.skins?.[w]; return SKINS[s] ? s : ''; },
   card() { return this.pr.card(); },
   save() { try { localStorage.setItem('ldm', JSON.stringify(this.S)); } catch { /* navigation privée */ } },
-  spot(id) { return { qasr: [3.9, 1.55, 5.2, .62], terminal: [-21.6, 1.55, 3.4, -1.25], boreale: [-14.6, 1.55, -8.2, -2.2], ile: [-7, 1.7, 40, .12] }[id]; },
+  spot(id) { return { qasr: [3.9, 1.55, 5.2, .62], terminal: [-21.6, 1.55, 3.4, -1.25], zone51: [-9.6, 1.55, 8.4, -.62], ile: [-7, 1.7, 40, .12] }[id]; },
 };
 function load() { let s = {}; try { s = JSON.parse(localStorage.getItem('ldm')) || {}; } catch { /* rien d'enregistré */ }
   if (s.v !== 2) { delete s.quality; delete s.autoLevel; s.v = 2; }  /* nouvelle version : retour au réglage automatique */

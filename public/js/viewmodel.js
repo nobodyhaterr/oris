@@ -25,7 +25,7 @@ export class ViewModel {
   }
 
   attach(world) {                                                       // reprend la lumière de la map
-    const k = world.sky; this.world = world; this.scene.environment = world.env; this.scene.environmentIntensity = 1.1; this.sun.color.set(k.sunCol); this.sunPow = k.sunPow; this.sun.position.copy(world.sunDir); this.rim.color.set(k.sunCol).lerp(new THREE.Color('#ffffff'), .4); this.fillPow = k.open * (world.map.sky === 'night' ? 5.2 : 3.1);
+    const k = world.sky; this.world = world; this.scene.environment = world.env; this.scene.environmentIntensity = 1.1; this.sun.color.set(k.sunCol); this.sunPow = k.key || k.sunPow; this.shut = !!world.map.closed; this.sun.position.copy(world.sunDir); this.rim.color.set(k.sunCol).lerp(new THREE.Color('#ffffff'), .4); this.fillPow = k.open * (world.map.sky === 'night' ? 5.2 : 3.1);
   }
   setLook(l, cheap = this.low) {
     this.look = l; if (!this.hands || !!cheap !== !!this.low) { this.low = cheap; if (this.hands) this.root.remove(this.hands.group); this.hands = new Mains(this.probe, cheap); this.arms = this.hands.arms; this.root.add(this.hands.group); } this.hands.dress(l);
@@ -104,7 +104,7 @@ export class ViewModel {
     // lumière
     if (this.flash.visible) { this.flash.position.set(0, I.muzzle[1], -I.muzzle[0] - .03); this.flash.scale.setScalar((pistol ? .15 : .21) * (o.sup ? .25 : 1) * (1 - A * .5)); if ((this.flT -= dt) < 0) this.flash.visible = false; } this.fl.intensity *= Math.exp(-dt * 40);
     gp.updateMatrixWorld(); this.root.updateMatrixWorld(true); this.muzzle.set(0, I.muzzle[1], -I.muzzle[0]).applyMatrix4(gp.matrixWorld); this.fl.position.copy(this.muzzle); this.eject = new V3(I.eject[2], I.eject[1], -I.eject[0]).applyMatrix4(gp.matrixWorld);
-    this.sun.intensity += (this.sunPow * (o.shade ? .04 : 1) - this.sun.intensity) * Math.min(1, dt * 8);
+    this.sun.intensity += (this.sunPow * (o.shade && !this.shut ? .04 : 1) - this.sun.intensity) * Math.min(1, dt * 8);
     { const s = 1 - this.sun.intensity / this.sunPow * .55; this.fill.intensity = this.fillPow * s; this.rim.intensity = this.fillPow * 1.5 * s; this.fill.position.set(-.75, .55, .6).applyQuaternion(this.cam.quaternion); this.rim.position.set(.35, .85, -.55).applyQuaternion(this.cam.quaternion); }      // appoint : les reliefs restent lisibles à l'ombre
   }
 }

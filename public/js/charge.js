@@ -1,6 +1,6 @@
 // Écran de chargement : les images du dossier public/charge, seules et en plein écran.
 // Chargé avant le reste du jeu, sans aucune dépendance, pour s'afficher tout de suite. Tant qu'aucune image n'est là, on voit le logo et la barre qui sont dessous.
-const box = document.querySelector('#load .art'), MAPS = ['ile', 'qasr', 'terminal', 'boreale'], ready = new Map();       // ready : une image prête d'avance par map
+const box = document.querySelector('#load .art'), MAPS = ['ile', 'qasr', 'terminal', 'zone51'], ready = new Map();       // ready : une image prête d'avance par map
 let all = null, list = [], at = 0, timer = 0, turn = 0;
 const of = (f, id) => f.toLowerCase().startsWith(id), mix = l => l.map(f => [Math.random(), f]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
 const load = f => { const s = document.createElement('div'), im = new Image(), u = '/charge/' + encodeURIComponent(f); im.alt = ''; im.src = u; s.style.setProperty('--u', `url("${u}")`); s.append(im); return { f, s, im }; };

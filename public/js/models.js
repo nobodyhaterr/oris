@@ -3,8 +3,8 @@ import * as THREE from 'three';
 
 const cache = new Map();
 // Modèles utilisés par chaque objet de map ; { k: 'mdl', n } en nomme un directement.
-const USES = { barrel: ['Barrel_01', 'barrel_03'], barrier: ['concrete_road_barrier'], rock: ['namaqualand_boulder_04', 'boulder_01', 'namaqualand_boulder_02'], car: ['covered_car'] };
-export const modelNames = map => [...new Set(map.props.flatMap(p => p.k === 'mdl' ? [p.n] : USES[p.k] || []))];
+const USES = { barrel: ['Barrel_01', 'barrel_03'], barrier: ['concrete_road_barrier'], rock: ['namaqualand_boulder_04', 'boulder_01', 'namaqualand_boulder_02'], car: ['covered_car'], soucoupe: ['alien_assis'] };
+export const modelNames = map => [...new Set(map.props.flatMap(p => p.k === 'mdl' || p.k === 'cuve' || p.k === 'examen' ? p.n ? [p.n] : [] : USES[p.k] || []))];
 
 export function parseModel(name, buf) {
   const d = new DataView(buf), n = d.getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))); let o = 4 + n;

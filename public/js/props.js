@@ -1,5 +1,6 @@
 // Objets du décor, modelés en code et fusionnés dans la géométrie de la map.
 import * as THREE from 'three';
+import { BASE } from './zone51.js';
 
 const P = Math.PI, Q = P / 2;
 const rnd = s => () => { s = (s * 16807 + 11) % 2147483647; return s / 2147483647; };
@@ -34,6 +35,7 @@ function hull(k, mat, pts, w, y, t, bevel = .05) {
 }
 
 const PROPS = {
+  ...BASE,
   crate(k, p) {
     const s = p.s, t = p.t || '#c19a63', f = s * .09;
     k.box('wood', 0, s / 2, 0, s - .06, s - .06, s - .06, t);

@@ -45,7 +45,7 @@ const AMBER = new THREE.Color(5, 3.2, 1.3), DUST = { grass: [.3, .27, .17], wate
 
 export class Effects {
   constructor(world, opt) {
-    const s = this.scene = world.scene, n0 = s.children.length; this.world = world; this.ph = world.physics; this.sky = world.map.sky; const L = this.sky === 'night' ? .34 : 1; this.shade = L;
+    const s = this.scene = world.scene, n0 = s.children.length; this.world = world; this.ph = world.physics; this.sky = world.map.sky; const L = { night: .34, base: .5 }[this.sky] || 1; this.shade = L;
     this.puff = new Cloud(s, opt.low ? 500 : 1100, puffTex()); this.spark = new Cloud(s, 500, dotTex(), true);
     for (const c of [this.puff, this.spark]) { c.m.uniforms.fogC.value.copy(s.fog.color); c.m.uniforms.fogD.value = s.fog.density; }
     this.smokes = []; this.holes = this.inst(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, map: sprite(64, (c, n) => { const g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); g.addColorStop(0, 'rgba(8,7,6,1)'); g.addColorStop(.26, 'rgba(12,10,9,.95)'); g.addColorStop(.42, 'rgba(60,54,48,.5)'); g.addColorStop(1, 'rgba(90,84,76,0)'); c.fillStyle = g; c.fillRect(0, 0, n, n); }) }), 240);
@@ -99,6 +99,7 @@ export class Effects {
 
   // Hauteur de toit par mètre carré : la pluie s'arrête aux toits. Sur l'île, seule la zone enneigée est relevée.
   roof(ice) {
+    if (this.world.map.closed) { const t = new THREE.DataTexture(new Float32Array([-99]), 1, 1, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return { t, R: new THREE.Vector4(0, 0, 1, 1) }; }   // sous terre : la poussière flotte partout
     const m = this.world.map, [cx, cz, hx, hz] = ice ? [ice[0], ice[1], ice[2] * 1.16 + 2 | 0, ice[3] * 1.16 + 2 | 0] : [0, 0, m.hx + 14 | 0, m.hz + 14 | 0], k = ice ? 1 : 2, w = hx * 2 * k, h = hz * 2 * k, d = new Float32Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) d[j * w + i] = this.ph.ground(cx + (i + .5) / k - hx, cz + (j + .5) / k - hz, 60);
     const t = new THREE.DataTexture(d, w, h, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return { t, R: new THREE.Vector4(cx, cz, hx, hz) };
   }

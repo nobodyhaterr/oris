@@ -8,6 +8,7 @@ import { land } from './light.js';
 import { horizon } from './horizon.js';
 import { terrain } from './terrain.js';
 import { loadModels, modelNames, model } from './models.js';
+import { liquid, field, screens } from './zone51.js';
 
 // Le décor ne bouge pas : son ombre est calculée une fois puis recopiée, seuls les soldats sont redessinés.
 export function shadowCache(R, world) {
@@ -15,12 +16,14 @@ export function shadowCache(R, world) {
 }
 
 // disc : direction du soleil dans la photo. sun : celle de la lumière (un peu relevée quand il est bas). k : luminance maximale de la photo.
+// base souterraine : pas de ciel ni de soleil, seulement des lampes. key : lampe d'appoint sur l'arme en main.
 // open : lumière reçue du ciel dégagé. floor : couleur du sol vue dans les reflets.
 export const SKIES = {
   desert: { img: 'desert', disc: [.5704, .7419, .3526], sun: [.5704, .7419, .3526], k: 2.9897, sunCol: '#ffe3bd', sunPow: 4.6, fog: ['#c3c4c4', .0021], exposure: .86, open: .4, floor: '#b89468', lamp: 2.6, glare: 1 },
   night: { img: 'night', disc: [-.4674, .788, -.4007], sun: [-.4674, .788, -.4007], k: .1397, sunCol: '#8fb2dc', sunPow: .42, fog: ['#1b2733', .0085], exposure: 2.6, open: .032, floor: '#0c1014', lamp: 1.5, glare: 0 },
   arctic: { img: 'arctic', disc: [.7614, .2079, -.614], sun: [.72, .40, -.567], k: 3.7346, sunCol: '#ffd2a2', sunPow: 3.9, fog: ['#b4c3d6', .0023], exposure: .8, open: .4, floor: '#c8d2e0', lamp: 2, glare: 1 },
   island: { img: 'island', disc: [.7466, .2221, .6271], sun: [.69, .44, .578], k: 3.8047, sunCol: '#ffdcae', sunPow: 4.4, fog: ['#b4c4d2', .0021], exposure: .82, open: .42, floor: '#5d6a3f', lamp: 2.6, glare: 1 },
+  base: { img: '', disc: [0, 1, 0], sun: [.25, .93, .26], k: 0, sunCol: '#eef4f2', sunPow: .001, key: 1.1, fog: ['#0c1214', .0075], exposure: 1.42, open: .30, floor: '#2c3234', lamp: 1.5, glare: 0 },
 };
 const TOP = 100;                                                       // degrés de ciel dans la photo, depuis le zénith
 
@@ -51,6 +54,18 @@ export const LM = { dens: 7, wide: 2048 };
 // Feuillages et amplitude du vent, en mètres.
 const LEAF = { fir: .035, foliage: .05, frond: .11, blade: .07 };
 
+// Faces entièrement plaquées contre un autre bloc plein : jamais visibles, et leur bord dessinait un trait fin entre deux morceaux d'un même mur.
+const ALL = [[0, 1]];
+function covers(map) {
+  const C = 4, G = new Map(), off = new Set(); for (const w of map.works || []) for (let i = w.b[0]; i < w.b[1]; i++) off.add(i);           // un bloc destructible ne cache rien : il peut disparaître
+  map.boxes.forEach((b, i) => { if (!(b[9] & 2) || off.has(i) || b[7] === 'glass') return; const R = Math.hypot(b[3], b[5]) / 2, o = [...b.slice(0, 7), Math.cos(b[6]), Math.sin(b[6])]; for (let u = Math.floor((b[0] - R) / C); u <= Math.floor((b[0] + R) / C); u++) for (let v = Math.floor((b[2] - R) / C); v <= Math.floor((b[2] + R) / C); v++) { const k = u * 4096 + v; (G.get(k) || G.set(k, []).get(k)).push(o); } });
+  const near = (x, z) => G.get(Math.floor(x / C) * 4096 + Math.floor(z / C)) || [], over = (b, x, z) => { const dx = x - b[0], dz = z - b[2]; return Math.abs(dx * b[7] - dz * b[8]) <= b[3] / 2 && Math.abs(dx * b[8] + dz * b[7]) <= b[5] / 2; }, full = (x, y, z) => near(x, z).some(b => y >= b[1] && y <= b[1] + b[4] && over(b, x, z));
+  // Rend les morceaux visibles de la face, du bas vers le haut (0 à 1) : aucun si elle est cachée, l'ouverture seule pour un bout de mur à côté d'une fenêtre.
+  return (O, A, E, N, L, H) => { const n = Math.ceil(L / .3) + 1, m = Math.ceil(H / .3) + 1, a = Math.min(.4, .006 / L), e = Math.min(.4, .006 / H), at = (s, t) => { s = a + s * (1 - 2 * a); t = e + t * (1 - 2 * e); return full(O[0] + A[0] * s + E[0] * t + N[0] * .005, O[1] + A[1] * s + E[1] * t + N[1] * .005, O[2] + A[2] * s + E[2] * t + N[2] * .005); };
+    if (!N[1] && L < .7 && H > .5) { const X = s => O[0] + A[0] * s + N[0] * .005, Z = s => O[2] + A[2] * s + N[2] * .005, out = []; let y = O[1]; for (const b of near(X(.5), Z(.5)).filter(b => [a, .5, 1 - a].every(s => over(b, X(s), Z(s)))).sort((p, q) => p[1] - q[1])) { if (b[1] > y + .02 && y < O[1] + H) out.push([(y - O[1]) / H, Math.min(1, (b[1] - O[1]) / H)]); y = Math.max(y, b[1] + b[4]); } if (y < O[1] + H - .02) out.push([(y - O[1]) / H, 1]); return out; }
+    if (!at(.5, .5) || !at(0, 0) || !at(1, 1) || !at(0, 1) || !at(1, 0)) return ALL; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) if (!at(i / (n - 1), j / (m - 1))) return ALL; return []; };
+}
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export class World {
   constructor(renderer, map, opt) {
     this.renderer = renderer; this.map = map; this.opt = opt;
@@ -72,7 +87,7 @@ export class World {
 
   // Lumière précalculée (tools/bake.mjs) : image pour les surfaces planes, valeurs par sommet pour les objets, volume de sondes pour les soldats.
   async fetchLight(id) {
-    this.U = { uNear: { value: 0 }, uLm: { value: null }, uSunMap: { value: null }, uLk: { value: 1 }, uBk: { value: 1 }, uOpen: { value: 1 / this.sky.open }, uLift: { value: this.map.relief ? this.sky.open * .5 : 1e-4 }, uFloor: { value: this.sky.open * (this.map.sky === 'night' ? .55 : .03) }, uNoise: { value: noiseMap() }, uTime: { value: 0 }, uIce: { value: new THREE.Vector4(...(this.map.ice || [0, 0, 1, 1])) }, uDom: { value: new THREE.Vector3(this.sunDir.x * .35, .7, this.sunDir.z * .35) } };
+    this.U = { uNear: { value: 0 }, uLm: { value: null }, uSunMap: { value: null }, uLk: { value: 1 }, uBk: { value: 1 }, uOpen: { value: 1 / this.sky.open }, uLift: { value: this.map.relief ? this.sky.open * .5 : 1e-4 }, uFloor: { value: this.sky.open * (this.map.sky === 'night' ? .55 : this.map.closed ? .10 : .03) }, uNoise: { value: noiseMap() }, uTime: { value: 0 }, uIce: { value: new THREE.Vector4(...(this.map.ice || [0, 0, 1, 1])) }, uDom: { value: new THREE.Vector3(this.sunDir.x * .35, .7, this.sunDir.z * .35) } };
     try {
       const [b, lm, sm] = await Promise.all([fetch(`/lm/${id}.bin`).then(r => { if (!r.ok) throw new Error('lumière absente'); return r.arrayBuffer(); }), image(`/lm/${id}.webp`), image(`/lm/${id}_s.webp`)]), d = new DataView(b), n = d.getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); let o = 4 + n;
       this.L = { ...h, prop: new Uint8Array(b, o, h.nv * 4), vol: this.unroll(new Uint8Array(b, o + h.nv * 4), h.vol0) }; this.U.uLm.value = lm; this.U.uSunMap.value = sm; this.U.uLk.value = h.k; this.U.uBk.value = h.pk; this.disposables.push(lm, sm);
@@ -87,14 +102,20 @@ export class World {
     const m = new THREE.ShaderMaterial({ uniforms: u, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false }), dome = this.dome = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), m); dome.frustumCulled = false; dome.renderOrder = 10; this.disposables.push(m, dome.geometry);
     this.scene.fog = new THREE.FogExp2(k.fog[0], k.fog[1]);
     const s = this.sun = new THREE.DirectionalLight(k.sunCol, k.sunPow), R = Math.hypot(this.map.hx, this.map.hz) + 2, far = Math.max(90, R + 30); s.position.copy(this.sunDir).multiplyScalar(far); s.target.position.set(0, 0, 0);
-    Object.assign(s.shadow.camera, { left: -R, right: R, top: R * .82, bottom: -R * .82, near: 10, far: far * 1.9 }); s.shadow.bias = -.0006; s.shadow.normalBias = .05; s.shadow.radius = 2.4; this.scene.add(s, s.target);
+    Object.assign(s.shadow.camera, { left: -R, right: R, top: R * .82, bottom: -R * .82, near: 10, far: far * 1.9 }); s.shadow.bias = -.0006; s.shadow.normalBias = .05; s.shadow.radius = 2.4; if (this.map.closed) return this.makeRoom(); this.scene.add(s, s.target);
     await this.skyImage();
     const env = new THREE.Scene(), floor = new THREE.Mesh(new THREE.CircleGeometry(300, 24), new THREE.MeshBasicMaterial({ color: lin(k.floor).multiplyScalar(k.open + k.sunPow * this.sunDir.y / Math.PI) })); floor.rotation.x = -Math.PI / 2; floor.position.y = -8; env.add(dome, floor); u.glare.value *= .35;
     if (this.map.sky === 'night') for (let i = 0; i < 8; i++) { const q = new THREE.Mesh(new THREE.BoxGeometry(12, 5, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.8, 2) })); q.position.set(Math.cos(i * .785) * 110, 34, Math.sin(i * .785) * 110); env.add(q); }
     const pm = new THREE.PMREMGenerator(this.renderer); this.env = pm.fromScene(env, .02, 1, 900).texture; pm.dispose(); u.glare.value = k.glare; this.scene.add(dome); this.scene.environment = this.env; this.scene.environmentIntensity = 1;
   }
+  // Base souterraine : les reflets viennent d'une salle type, murs sombres et rampes de néons.
+  makeRoom() {
+    const e = new THREE.Scene(), b = (r, g, l, x, y, z, w, h, d) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, l), side: THREE.DoubleSide })); q.position.set(x, y, z); e.add(q); return q; }; b(.10, .115, .12, 0, 6, 0, 60, 20, 60); b(.055, .06, .062, 0, -3.9, 0, 59, .1, 59);
+    for (const x of [-18, -6, 6, 18]) for (const z of [-14, 4, 20]) b(3.4, 3.7, 3.8, x, 13, z, 1.6, .2, 9); for (const [x, z, r, g, l] of [[-29, 0, .5, 1.6, 1.8], [29, -8, 1.7, 1.1, .5], [8, -29, .5, 1.7, .7], [-8, 29, .6, 1.4, 1.7]]) b(r, g, l, x, 4, z, x % 29 ? 9 : .2, 1.4, z % 29 ? 9 : .2);
+    const pm = new THREE.PMREMGenerator(this.renderer); this.env = pm.fromScene(e, .02, 1, 200).texture; pm.dispose(); e.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.scene.environment = this.env; this.scene.environmentIntensity = 1;
+  }
   // Photo du ciel, en deux tailles selon la qualité.
-  async skyImage() { const f = `/sky/${this.sky.img}${this.opt.cheap ? '_s' : ''}.webp`; if (this.skyF === f) return; this.skyF = f; const t = await image(f); t.wrapS = THREE.RepeatWrapping; this.skyU.sky.value?.dispose(); this.skyU.sky.value = t; }
+  async skyImage() { if (this.map.closed) return; const f = `/sky/${this.sky.img}${this.opt.cheap ? '_s' : ''}.webp`; if (this.skyF === f) return; this.skyF = f; const t = await image(f); t.wrapS = THREE.RepeatWrapping; this.skyU.sky.value?.dispose(); this.skyU.sky.value = t; }
 
   blit(from, to) {
     const R = this.renderer, gl = R.getContext(), S = R.state, P = R.properties, n = from.width; S.setScissorTest(false);
@@ -104,7 +125,7 @@ export class World {
 
   // Ombre du décor seul, calculée une fois. `moving(true)` ajoute ensuite les soldats à chaque image.
   bakeShadow() {
-    const R = this.renderer, s = this.sun, sh = s.shadow, size = [0, 2048, 4096][this.opt.shadow] || 0; this.cache?.dispose(); this.cache = null; sh.map?.dispose(); sh.map = null; s.castShadow = !!size; if (!size) return;
+    const R = this.renderer, s = this.sun, sh = s.shadow, size = [0, 2048, 4096][this.opt.shadow] || 0; this.cache?.dispose(); this.cache = null; sh.map?.dispose(); sh.map = null; s.castShadow = !!size; if (!size || this.map.closed) return;
     sh.mapSize.set(size, size); sh.autoUpdate = false; sh.needsUpdate = true; for (const m of this.land) m.castShadow = m.userData.cast;
     const hide = this.scene.children.filter(o => o.visible && o.userData.moving); for (const o of hide) o.visible = false;
     const t = new THREE.WebGLRenderTarget(1, 1), c = new THREE.PerspectiveCamera(1, 1, .01, .02), en = R.shadowMap.enabled, old = R.getRenderTarget(); c.position.y = 900; c.updateMatrixWorld();
@@ -137,18 +158,18 @@ export class World {
   gather() {
     const map = this.map, white = [1, 1, 1], G = this.matName(map.ground.m), D = this.dens = map.lm || LM.dens;
     // sol : la zone jouable, puis une bordure au-delà des limites (moins de points de lumière)
-    const cx = map.hx + 3, cz = map.hz + 3, gx = map.hx + 26, gz = map.hz + 26, zEnd = map.sky === 'night' ? 28 : gz, xs = [-gx, -cx, 0, cx, gx], zs = [-gz, -cz, 0, Math.min(cz, zEnd), zEnd].filter((v, i, l) => !i || v > l[i - 1]), g = this.bucket(G), k = 1 / scaleOf(G); if (map.relief) terrain.gather(this); else
+    const cx = map.hx + 3, cz = map.hz + 3, gx = map.hx + (map.closed ? 4 : 26), gz = map.hz + (map.closed ? 4 : 26), zEnd = map.sky === 'night' ? 28 : gz, xs = [-gx, -cx, 0, cx, gx], zs = [-gz, -cz, 0, Math.min(cz, zEnd), zEnd].filter((v, i, l) => !i || v > l[i - 1]), g = this.bucket(G), k = 1 / scaleOf(G); if (map.relief) terrain.gather(this); else
     for (let i = 0; i < 4; i++) for (let j = 0; j < zs.length - 1; j++) { const x0 = xs[i], z0 = zs[j], w = xs[i + 1] - x0, d = zs[j + 1] - z0, mid = (i === 1 || i === 2) && (j === 1 || j === 2), o = [x0, 0, z0], a = [0, 0, d], e = [w, 0, 0]; this.quad(g, o, a, e, [0, 1, 0], white, k, x0, z0, this.chart(o, a, e, [0, 1, 0], d, w, mid ? D : D / 5)); }
     // constructions destructibles : triangles de chacune repérés pour pouvoir les retirer plus tard
     const cut = (l, one) => { const at = new Map(), end = new Map(); (map.works || []).forEach((w, k) => { const r = w[l === map.boxes ? 'b' : 'p']; if (r[1] > r[0]) { at.set(r[0], k); end.set(r[1] - 1, k); } }); let mark; l.forEach((o, i) => { if (at.has(i)) mark = new Map([...this.buf].map(([n, b]) => [n, b.l.length / 3])); one(o); if (end.has(i)) for (const [n, b] of this.buf) { const a = mark.get(n) || 0, e = b.l.length / 3; if (e > a) (b.tags ||= []).push([a, e, end.get(i)]); } }); };
     const F = this.physics, inside = (x, y, z) => F.ray(x, y, z, 0, 1, 0, 70, true).any && F.ray(x, y, z, 1, 0, 0, 9, true).any && F.ray(x, y, z, -1, 0, 0, 9, true).any && F.ray(x, y, z, 0, 0, 1, 9, true).any && F.ray(x, y, z, 0, 0, -1, 9, true).any;    // enfermé dans une pièce : invisible de loin
-    cut(map.boxes, ([x, y, z, w, h, d, r, m, t, fl]) => { if (!(fl & 2)) return; const big = Math.max(w, h, d); this.addBox(x, y, z, w, h, d, r, this.matName(m), t, this.dens, big < .7 || big < 2.6 && inside(x, y + h + .05, z) ? 3 : 7, fl === 2 ? .008 : [...m + t].reduce((s, c) => s * 31 + c.charCodeAt() | 0, 7) % 4 * .0007 + .0021); });
-    horizon.boxes(this);
+    this.hidden = covers(map); cut(map.boxes, ([x, y, z, w, h, d, r, m, t, fl]) => { if (!(fl & 2)) return; const big = Math.max(w, h, d); this.addBox(x, y, z, w, h, d, r, this.matName(m), t, this.dens, big < .7 || big < 2.6 && inside(x, y + h + .05, z) ? 3 : 7, fl === 2 ? .008 : [...m + t].reduce((s, c) => s * 31 + c.charCodeAt() | 0, 7) % 4 * .0007 + .0021); });
+    this.hidden = null; horizon.boxes(this);
     const nm = new THREE.Matrix3(), W = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), l = new THREE.Vector3(), ln = new THREE.Vector3(), lm = new THREE.Matrix3();
     const kit = new PropKit((mat, geo, local, base, tint) => {
       if (geo.type === 'BoxGeometry' && mat !== 'glow') return this.propBox(this.matName(mat), geo, W.multiplyMatrices(base, local), local, tone(mat, tint));
       const X = geo.index?.array, q = X ? geo.toNonIndexed() : geo, P = q.attributes.position, N = q.attributes.normal, U = q.attributes.uv, b = this.bucket(this.matName(mat)), c = tone(mat, tint);
-      const size = scaleOf(this.matName(mat)), scale = LEAF[mat] ? 0 : 1 / size, C = geo.type === 'CylinderGeometry' ? geo.parameters : null, cu = C && Math.max(1, Math.round(Math.PI * (C.radiusTop + C.radiusBottom) / size)), cv = C && C.height / size;
+      const size = scaleOf(this.matName(mat)), scale = LEAF[mat] || mat === 'ecran' ? 0 : 1 / size, C = geo.type === 'CylinderGeometry' ? geo.parameters : null, cu = C && Math.max(1, Math.round(Math.PI * (C.radiusTop + C.radiusBottom) / size)), cv = C && C.height / size;
       W.multiplyMatrices(base, local); nm.getNormalMatrix(W); lm.getNormalMatrix(local);
       // version allégée : coins déjà présents, reliés autrement
       const T0 = b.l.length; if (geo.far) { const I = geo.index.array, at = new Map(); for (let i = 0; i < I.length; i++) if (!at.has(I[i])) at.set(I[i], T0 + i); b.mask.push([T0 / 3, (T0 + P.count) / 3, 1]); for (const [l, k] of geo.last ? [[geo.far, 2], [geo.last, 4]] : [[geo.far, 6]]) for (let i = 0; i < l.length; i += 3) b.far.push(at.get(l[i]), at.get(l[i + 1]), at.get(l[i + 2]), k); } else if (geo.near) b.mask.push([T0 / 3, (T0 + P.count) / 3, 1]);
@@ -199,18 +220,23 @@ export class World {
   addBox(x, y, z, w, h, d, r, m, t, dens = this.dens, mask = 7, grow = 0) {
     const q = tone(m, t || '#ffffff'), c = [q.r, q.g, q.b], co = Math.cos(r), si = Math.sin(r);
     const R = (lx, ly, lz) => [x + lx * co + lz * si, y + ly, z - lx * si + lz * co], D = (lx, ly, lz) => [lx * co + lz * si, ly, -lx * si + lz * co];
-    // chaque face : origine, premier axe, second axe, normale (sens anti-horaire), décalage de matière, dimensions
+    // chaque face : origine, premier axe, second axe, normale (sens anti-horaire), décalage de matière, dimensions ; la matière suit la position dans la map, sans saut entre deux morceaux d'un même mur
     const F = [
-      [[-w / 2, 0, d / 2], [w, 0, 0], [0, h, 0], [0, 0, 1], x, y, w, h], [[w / 2, 0, -d / 2], [-w, 0, 0], [0, h, 0], [0, 0, -1], x + 3.3, y, w, h],
-      [[w / 2, 0, d / 2], [0, 0, -d], [0, h, 0], [1, 0, 0], z + 1.7, y, d, h], [[-w / 2, 0, -d / 2], [0, 0, d], [0, h, 0], [-1, 0, 0], z + 5.1, y, d, h],
-      [[-w / 2, h, d / 2], [w, 0, 0], [0, 0, -d], [0, 1, 0], x, z, w, d],
+      [[-w / 2, 0, d / 2], [w, 0, 0], [0, h, 0], [0, 0, 1], 0, w, h], [[w / 2, 0, -d / 2], [-w, 0, 0], [0, h, 0], [0, 0, -1], 3.3, w, h],
+      [[w / 2, 0, d / 2], [0, 0, -d], [0, h, 0], [1, 0, 0], 1.7, d, h], [[-w / 2, 0, -d / 2], [0, 0, d], [0, h, 0], [-1, 0, 0], 5.1, d, h],
+      [[-w / 2, h, d / 2], [w, 0, 0], [0, 0, -d], [0, 1, 0], 0, w, d],
     ];
-    if (y > .01 || y < -1.2 && this.physics.relief?.void(x, z, this.physics.relief.under) && this.physics.ground(x, z, y - .05) > -20) F.push([[-w / 2, 0, -d / 2], [w, 0, 0], [0, 0, d], [0, -1, 0], x, z, w, d]);
-    for (const [o, a, e, n, u0, v0, L, H] of F) {
+    if (y > .01 || y < -1.2 && this.physics.relief?.void(x, z, this.physics.relief.under) && this.physics.ground(x, z, y - .05) > -20) F.push([[-w / 2, 0, -d / 2], [w, 0, 0], [0, 0, d], [0, -1, 0], 0, w, d]);
+    for (const [o, a, e, n, du, L, H] of F) {
       // sols intérieurs : béton lissé et parquet, plutôt que la matière des murs
       const f = n[1] > 0 && w * d > 5 ? { concrete: 'floor', wood: 'planks' }[m] || m : m, O = R(...o), A = D(...a), E = D(...e), N = D(...n);
-      const B = this.bucket(f); if (mask < 7) { const T = B.l.length / 3, e = B.mask.at(-1); if (e && e[1] === T && e[2] === mask) e[1] = T + 2; else B.mask.push([T, T + 2, mask]); }
-      const ch = this.chart(O, A, E, N, L, H, dens), g = grow, p = grow ? O.map((v, i) => v + N[i] * g - A[i] / L * g - E[i] / H * g) : O; this.quad(B, p, grow ? A.map(v => v * (1 + 2 * g / L)) : A, grow ? E.map(v => v * (1 + 2 * g / H)) : E, N, c, 1 / scaleOf(f), u0, v0, ch, 1, 0, 0, 1);
+      const B = this.bucket(f);
+      const g = grow, ch = this.chart(g ? O.map((v, i) => v + N[i] * g) : O, A, E, N, L, H, dens), see = this.hidden ? this.hidden(O, A, E, N, L, H) : ALL; if (!see.length) continue;
+      if (mask < 7) { const T = B.l.length / 3, e = B.mask.at(-1); if (e && e[1] === T && e[2] === mask) e[1] = T + 2 * see.length; else B.mask.push([T, T + 2 * see.length, mask]); }
+      for (const [t0, t1] of see) {
+        const k = t1 - t0, p = O.map((v, i) => v + E[i] * t0 + N[i] * g - A[i] / L * g - E[i] / H * g); this.quad(B, p, A.map(v => v * (1 + 2 * g / L)), E.map(v => v * (k + 2 * g / H)), N, c, 1 / scaleOf(f), dot(p, A) / L + du, dot(p, E) / H, ch, 1, 0, 0, 1);
+        if (k < 1) for (let i = B.q.length - 11; i < B.q.length; i += 2) B.q.a[i] = t0 + B.q.a[i] * k;
+      }
     }
   }
 
@@ -237,7 +263,7 @@ export class World {
         for (const j of far[k] || []) for (let q = 0; q < 3; q++) if (b.far[j + 3] >> q & 1) lv[q].push(g.idx[b.far[j]], g.idx[b.far[j + 1]], g.idx[b.far[j + 2]]);
         if (!far[k]) { if (lv[1].length === lv[0].length) lv[1] = lv[0]; if (lv[2].length === lv[1].length) lv[2] = lv[1]; } const work = l.work ?? -1; let src = null; if (work >= 0) { const C = new Float32Array(lv[0].length); for (let j = 0; j < C.length; j += 3) for (let q = 0; q < 3; q++) C[j + q] = (g.P[lv[0][j] * 3 + q] + g.P[lv[0][j + 1] * 3 + q] + g.P[lv[0][j + 2] * 3 + q]) / 3; src = { I: lv[0], C }; } return { box, i: lv, work, src };
       });
-      (this.meta ||= {})[name] = { metal: b.metal, alpha: b.alpha }; const m = this.material(name); this.disposables.push(m); this.lots.add(name, m, g.at, g.count, parts, { cast: !['glow', 'water', 'paint', this.matName(this.map.ground.m)].includes(name), receive: !glow, order: LEAF[name] ? 2 : 0 }); this.buf.set(name, { l: [], far: [] });
+      (this.meta ||= {})[name] = { metal: b.metal, alpha: b.alpha }; const m = this.material(name); this.disposables.push(m); this.lots.add(name, m, g.at, g.count, parts, { cast: !['glow', 'water', 'paint', this.matName(this.map.ground.m)].includes(name), receive: !glow, order: LEAF[name] ? 2 : name === 'cuve' || name === 'champ' ? 4 : 0 }); this.buf.set(name, { l: [], far: [] });
       progress(++i / this.buf.size); await wait();
     }
     this.used = this.names(); this.buf.clear(); this.charts = []; this.lots.close(); this.lots.walls(this.map.boxes, this.map.works); this.land = this.lots.meshes(); this.scene.onBeforeRender = (R, s, cam) => this.lots.cull(cam, this.opt.det || 1); horizon.build(this); this.bakeShadow();
@@ -247,12 +273,13 @@ export class World {
     const { cheap, tex, rmap } = this.opt, sun = !!cheap, U = this.U;
     const S = (p, o = {}) => { if (!cheap) return land(new THREE.MeshStandardMaterial({ vertexColors: true, ...p }), U, o); const { map = null, side = THREE.FrontSide, alphaTest = 0, alphaToCoverage = false, polygonOffset = false, polygonOffsetFactor = 0 } = p; return land(new THREE.MeshLambertMaterial({ vertexColors: true, map, side, alphaTest, alphaToCoverage, polygonOffset, polygonOffsetFactor }), U, { ...o, patch: null, fine: false, sun }); };
     if (name === 'glow') return new THREE.MeshBasicMaterial({ vertexColors: true, fog: true });
+    if (name === 'cuve') return liquid(U); if (name === 'champ') return field(U); if (name === 'ecran') return screens(U);
     if (name === 'glass') return S({ roughness: .06, metalness: .4 });
     if (name === 'water') { const t = pbr('water', tex, sun); return S({ map: t.map, normalMap: t.nr, normalScale: new THREE.Vector2(.3, .3), metalness: .1 }); }
     if (name === 'paint') return S({ roughness: .8, polygonOffset: true, polygonOffsetFactor: -2 });
     const zone = !!this.map.relief, snow = this.map.sky === 'arctic' || zone, ms = { alphaTest: .42, alphaToCoverage: !!this.opt.samples, side: THREE.DoubleSide };
     if (LEAF[name]) return S({ map: pbr(name, tex, sun).map, roughness: .72, ...ms }, { leaf: LEAF[name], snow: snow && (!zone || name === 'fir'), zone: zone && name === 'fir' });
-    if (name[0] === '@') { const t = pbr(name, tex, sun), o = this.meta[name]; return S({ map: t.map, normalMap: t.nr, roughness: 1, metalness: (o.metal || 0) * .6, ...(o.alpha ? ms : {}) }, { macro: 0, snow: snow && /boulder|rock/.test(name), zone: zone && /boulder|rock/.test(name) }); }
+    if (name[0] === '@') { const t = pbr(name, tex, sun), o = this.meta[name]; return S({ map: t.map, normalMap: t.nr, roughness: 1, metalness: (o.metal || 0) * .6, ...(o.alpha ? ms : {}) }, { macro: 0, bob: /^@alien/.test(name) ? this.map.bob : null, snow: snow && /boulder|rock/.test(name), zone: zone && /boulder|rock/.test(name) }); }
     if (name === 'hull') { const t = pbr('metal', tex, sun); return S({ map: t.map, normalMap: t.nr, normalScale: new THREE.Vector2(.5, .5), roughness: .6, metalness: .35, side: THREE.DoubleSide }); }
     const t = pbr(name, tex, sun), metal = { facade: .62, metal: .5, corrugated: .35, panel: .1, wet: .05 }[name] || 0, b = name === 'plaster' && !cheap ? { ...pbr('brick', tex), k: scaleOf('plaster') / scaleOf('brick') } : null;
     return S({ map: t.map, normalMap: t.nr, roughness: 1, metalness: metal, side: name === 'cloth' ? THREE.DoubleSide : THREE.FrontSide }, { macro: name === 'cloth' || this.opt.plain ? 0 : scaleOf(name), amp: { panel: .22, metal: .45, corrugated: .4, snow: .3, concrete: .7, plaster: .7 }[name] || 1, rust: { corrugated: .70, metal: .73 }[name] || 0, patch: b, fine: !!rmap && name !== 'tile' });

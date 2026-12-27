@@ -17,8 +17,9 @@ from PIL import Image
 o={}
 for f in glob.glob(sys.argv[1]+'/public/tex/*_c.webp'):
     a=np.asarray(Image.open(f).convert('RGB').resize((64,64),Image.BOX),np.float32)/255; o[os.path.basename(f)[:-7]]=[float(v) for v in np.where(a<=.04045,a/12.92,((a+.055)/1.055)**2.4).mean((0,1))]
-print(json.dumps(o))`, root])); Object.assign(mean, { tile: [.42, .37, .29], panel: [.71, .71, .71], hull: mean.metal, fir: [.07, .1, .035], foliage: [.13, .16, .05], frond: [.18, .22, .07], blade: [.12, .18, .05], paint: [.7, .7, .7], water: [.05, .08, .09], glass: [.2, .2, .2], glow: [1, 1, 1] });
-function skyGrid(k) {                                                  // photo du ciel ramenée à 128 x 64
+print(json.dumps(o))`, root])); Object.assign(mean, { tile: [.42, .37, .29], panel: [.71, .71, .71], hull: mean.metal, fir: [.07, .1, .035], foliage: [.13, .16, .05], frond: [.18, .22, .07], blade: [.12, .18, .05], cuve: [.5, .5, .5], champ: [.5, .5, .5], ecran: [.10, .24, .26], paint: [.7, .7, .7], water: [.05, .08, .09], glass: [.2, .2, .2], glow: [1, 1, 1] });
+function skyGrid(k) {
+  if (!k.img) return Array(128 * 64 * 3).fill(0);                                                  // photo du ciel ramenée à 128 x 64
   const f = JSON.parse(execFileSync('python3', ['-I', '-c', `
 import json,sys
 import numpy as np
@@ -29,9 +30,9 @@ fs.mkdirSync(path.join(root, 'public/lm'), { recursive: true });
 for (const map of Object.values(maps)) {
   if (only.length && !only.includes(map.id)) continue; const t0 = Date.now(); for (const n of modelNames(map)) { const b = fs.readFileSync(path.join(root, 'public/mdl', n + '.bin')); for (const p of parseModel(n, b.buffer.slice(b.byteOffset, b.byteOffset + b.length)).parts) scan['@' + p.id] = p; } const w = new World(null, map, { tex: 512 }), S = SKIES[map.sky]; w.gather(); const A = w.atlas, tris = [], verts = new Float32Array(w.nv * 6);
   for (const [name, b] of w.buf) {
-    const m = scan[name]?.mean || mean[name] || mean.concrete, clear = ['glass', 'paint', 'water'].includes(name), N = b.l.length;
+    const m = scan[name]?.mean || mean[name] || mean.concrete, clear = ['glass', 'paint', 'water', 'cuve', 'champ'].includes(name), N = b.l.length;
     for (let i = 0; i < N; i++) if (b.v[i] >= 0) for (let q = 0; q < 3; q++) { verts[b.v[i] * 6 + q] = b.p[i * 3 + q]; verts[b.v[i] * 6 + 3 + q] = b.n[i * 3 + q]; }
-    if (!clear) for (let i = 0; i < N; i += 3) { const c = [0, 1, 2].map(q => Math.min(.88, b.c[i * 3 + q] * m[q])); tris.push(...b.p.slice(i * 3, i * 3 + 9), ...c, scan[name]?.alpha ? .5 : { fir: .5, foliage: .55, frond: .45, blade: .3, cloth: .999 }[name] || 1, name === 'glow' ? .8 : 0); }
+    if (!clear) for (let i = 0; i < N; i += 3) { const c = [0, 1, 2].map(q => Math.min(.88, b.c[i * 3 + q] * m[q])); tris.push(...b.p.slice(i * 3, i * 3 + 9), ...c, scan[name]?.alpha ? .5 : { fir: .5, foliage: .55, frond: .45, blade: .3, cloth: .999 }[name] || 1, name === 'glow' ? .8 : name === 'ecran' ? 1 : 0); }
   }
   const L = map.lights.map(([x, y, z, c, p, d]) => { const q = new THREE.Color(c), k = p * S.lamp * 2.2; return [x, y, z, q.r * k, q.g * k, q.b * k, d * 1.25]; }), sun = w.sunDir, sc = new THREE.Color(S.sunCol), top = Math.max(...map.boxes.map(b => b[1] + b[4])) + 1.5, st = map.hx > 100 ? 3 : 1.5, sy = 1.25;
   const vol = [-map.hx - 2, .5, -map.hz - 2, st, sy, st, Math.ceil((map.hx * 2 + 4) / st) + 1, Math.min(9, Math.ceil(top / sy) + 1), Math.ceil((map.hz * 2 + 4) / st) + 1], sky = skyGrid(S), H = new Int32Array([tris.length / 14, L.length, 128, 64, w.charts.length, A.w, A.h, w.nv, vol[6], vol[7], vol[8], 0]), F = new Float32Array([sun.x, sun.y, sun.z, sc.r * S.sunPow, sc.g * S.sunPow, sc.b * S.sunPow, ...vol.slice(0, 6)]), ch = Buffer.alloc(w.charts.length * 64);
