@@ -72,7 +72,7 @@ export class World {
 
   // Lumière précalculée (tools/bake.mjs) : image pour les surfaces planes, valeurs par sommet pour les objets, volume de sondes pour les soldats.
   async fetchLight(id) {
-    this.U = { uLm: { value: null }, uSunMap: { value: null }, uLk: { value: 1 }, uBk: { value: 1 }, uOpen: { value: 1 / this.sky.open }, uFloor: { value: this.sky.open * (this.map.sky === 'night' ? .55 : .03) }, uNoise: { value: noiseMap() }, uTime: { value: 0 }, uIce: { value: new THREE.Vector4(...(this.map.ice || [0, 0, 1, 1])) }, uDom: { value: new THREE.Vector3(this.sunDir.x * .35, .7, this.sunDir.z * .35) } };
+    this.U = { uLm: { value: null }, uSunMap: { value: null }, uLk: { value: 1 }, uBk: { value: 1 }, uOpen: { value: 1 / this.sky.open }, uLift: { value: this.map.relief ? this.sky.open * .32 : 1e-4 }, uFloor: { value: this.sky.open * (this.map.sky === 'night' ? .55 : .03) }, uNoise: { value: noiseMap() }, uTime: { value: 0 }, uIce: { value: new THREE.Vector4(...(this.map.ice || [0, 0, 1, 1])) }, uDom: { value: new THREE.Vector3(this.sunDir.x * .35, .7, this.sunDir.z * .35) } };
     try {
       const [b, lm, sm] = await Promise.all([fetch(`/lm/${id}.bin`).then(r => { if (!r.ok) throw new Error('lumière absente'); return r.arrayBuffer(); }), image(`/lm/${id}.webp`), image(`/lm/${id}_s.webp`)]), d = new DataView(b), n = d.getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); let o = 4 + n;
       this.L = { ...h, prop: new Uint8Array(b, o, h.nv * 4), vol: new Uint8Array(b, o + h.nv * 4) }; this.U.uLm.value = lm; this.U.uSunMap.value = sm; this.U.uLk.value = h.k; this.U.uBk.value = h.pk; this.disposables.push(lm, sm);
@@ -239,7 +239,7 @@ export class World {
     const L = this.L; if (!L || y > L.vol0[1] + L.vol0[4] * (L.vol0[7] - 1) + 3) { out.fill(0); out[0] = out[1] = out[2] = this.sky.open * .7; out[3] = out[7] = 1; return out; }
     const [x0, y0, z0, dx, dy, dz, nx, ny, nz] = L.vol0, f = (v, n) => { v = Math.max(0, Math.min(n - 1.001, v)); return [v | 0, v - (v | 0)]; }, [i, u] = f((x - x0) / dx, nx), [j, v] = f((y - y0) / dy, ny), [k, w] = f((z - z0) / dz, nz), q = L.vol, s = this.acc ||= new Float32Array(14); s.fill(0); let tot = 0;
     for (let c = 0; c < 8; c++) { const a = c & 1, b = c >> 1 & 1, e = c >> 2, o = ((k + e) * ny + j + b) * nx * 14 + (i + a) * 14, g = (a ? u : 1 - u) * (b ? v : 1 - v) * (e ? w : 1 - w) * (.002 + q[o + 12] / 255); tot += g; for (let n = 0; n < 3; n++) { const m = (q[o + n] / 255) ** 2 * L.vk; s[n] += m * g; for (let d = 1; d < 4; d++) s[d * 3 + n] += (q[o + d * 3 + n] / 127.5 - 1) * 2 * m * g; } s[13] += q[o + 13] / 255 * g; }
-    for (let d = 0; d < 4; d++) for (let n = 0; n < 3; n++) out[d * 4 + n] = s[d * 3 + n] / tot; for (let n = 0; n < 3; n++) out[n] = Math.max(out[n], this.U.uFloor.value);
+    for (let d = 0; d < 4; d++) for (let n = 0; n < 3; n++) out[d * 4 + n] = s[d * 3 + n] / tot; const lift = this.U.uLift.value; for (let n = 0; n < 3; n++) { out[n] = Math.max(out[n], this.U.uFloor.value); out[n] += lift * Math.exp(-out[n] / lift); }
     out[3] = Math.min(1, (out[0] + out[1] + out[2]) / 3 / this.sky.open); out[7] = s[13] / tot; return out;
   }
 

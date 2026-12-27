@@ -124,7 +124,7 @@ export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, s
 #ifdef USE_NORMALMAP_TANGENTSPACE
   vec3 mapN = vec3( tN.xy * 2.0 - 1.0, 0.0 ); mapN.z = sqrt( max( .06, 1.0 - dot( mapN.xy, mapN.xy ) ) ); mapN.xy *= normalScale; normal = normalize( tbn * mapN );
 #endif`).replace('#include <lights_fragment_maps>', IBL).replace('#include <aomap_fragment>', `
-  vec3 gi = texture2D( uLm, vLm ).rgb; gi = max( gi * gi * uLk + vBk.rgb, vec3( uFloor ) );
+  vec3 gi = texture2D( uLm, vLm ).rgb; gi = max( gi * gi * uLk + vBk.rgb, vec3( uFloor ) ); gi += uLift * exp( - gi / uLift );
 #ifdef USE_NORMALMAP
   gi *= ( 1.0 + .62 * dot( inverseTransformDirection( normal, viewMatrix ), uDom ) ) / ( 1.0 + .62 * dot( inverseTransformDirection( nonPerturbedNormal, viewMatrix ), uDom ) );
 #endif
@@ -134,7 +134,7 @@ export function land(mat, U, { macro = 0, amp = 1, patch = null, fine = false, s
   reflectedLight.indirectDiffuse = material.diffuseColor * gi; reflectedLight.indirectSpecular *= min( 1.0, dot( gi, vec3( .3333 ) ) * uOpen );`);
     if (leaf) f = f.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
     if (sun) f = f.replace('#include <lights_fragment_begin>', 'float bSun = vBk.a * texture2D( uSunMap, vLm ).r;\n' + only('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= bSun;'));
-    sh.fragmentShader = D + (zone ? 'varying vec2 vZo; uniform vec4 uIce;\n' : '') + 'varying vec2 vLm; varying vec4 vBk; uniform sampler2D uLm, uNoise, uSunMap, uPc, uPn; uniform float uLk, uOpen, uFloor; uniform vec3 uDom; uniform vec4 uMac;\n' + f;
+    sh.fragmentShader = D + (zone ? 'varying vec2 vZo; uniform vec4 uIce;\n' : '') + 'varying vec2 vLm; varying vec4 vBk; uniform sampler2D uLm, uNoise, uSunMap, uPc, uPn; uniform float uLk, uOpen, uFloor, uLift; uniform vec3 uDom; uniform vec4 uMac;\n' + f;
   };
   mat.customProgramCacheKey = () => 'land' + D;
   return mat;

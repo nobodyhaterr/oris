@@ -377,15 +377,20 @@ class Room:
         """Cible d'un tir, retrouvée par son numéro."""
         return self.players.get(i)
 
+    def blast(self, w):
+        """Dégâts au centre et portée d'une explosion."""
+        return (165 if w == "frag" else WEAPONS[w]["dmg"]), 7.5
+
     def explode(self, x, y, z, by, w="frag"):
-        self.near({"t": "ex", "x": round(x, 2), "y": round(y, 2), "z": round(z, 2)}, x, z)
+        self.near({"t": "ex", "x": round(x, 2), "y": round(y, 2), "z": round(z, 2), **({"b": 1} if w == "bomb" else {})}, x, z)
+        top, far = self.blast(w)
         for v in list(self.players.values()):
             if not v.alive:
                 continue
             c = (v.x, v.y + 1, v.z)
             d = math.dist((x, y, z), c)
-            if d < 7.5 and (self.world.clear((x, y + .3, z), c, .3) or self.world.clear((x, y + .3, z), (v.x, v.eye, v.z), .2)):
-                self.damage(v, by, (165 if w == "frag" else WEAPONS[w]["dmg"]) * (1 - d / 7.5) ** .9, w, src=(x, z))
+            if d < far and (self.world.clear((x, y + .3, z), c, .3) or self.world.clear((x, y + .3, z), (v.x, v.eye, v.z), .2)):
+                self.damage(v, by, top * (1 - d / far) ** .9, w, src=(x, z))
 
     def throw(self, p, kind, o, v):
         self.nade_n += 1

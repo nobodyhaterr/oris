@@ -138,7 +138,12 @@ export class Audio {
     if (!this.ctx) return; const c = this.ctx, l = this.on ||= {}; let b = l[id]; if (!b) { if (g < .003) return; const s = c.createBufferSource(), k = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; k.type = type; k.Q.value = q; k.frequency.value = f; a.gain.value = 0; s.connect(k).connect(a).connect(this.master); s.start(0, Math.random() * 1.9); b = l[id] = { s, k, a }; }
     b.a.gain.setTargetAtTime(g, c.currentTime, .15); if (g < .003) { b.s.stop(c.currentTime + 1); delete l[id]; } else b.k.frequency.setTargetAtTime(f, c.currentTime, .15);
   }
-  beds() { for (const id of Object.keys(this.on || {})) this.bed(id, 0, 400); }
+  // Moteur : deux oscillateurs filtrés, régime suivi en continu. `hov` : sifflement doux de la planche.
+  engine(g, f, hov) {
+    if (!this.ctx) return; const c = this.ctx; let e = this.eng; if (!e) { if (g < .003) return; const a = c.createOscillator(), b = c.createOscillator(), m = c.createOscillator(), d = c.createGain(), k = c.createBiquadFilter(), v = c.createGain(); a.type = 'sawtooth'; b.type = 'square'; m.type = 'triangle'; d.gain.value = .45; k.type = 'lowpass'; k.Q.value = 1.1; v.gain.value = 0; const p = c.createGain(); p.gain.value = .7; a.connect(p); b.connect(p); m.connect(d).connect(p.gain); p.connect(k).connect(v).connect(this.master); for (const o of [a, b, m]) o.start(); e = this.eng = { a, b, m, k, v }; }
+    const t = c.currentTime; e.v.gain.setTargetAtTime(g, t, .08); if (g < .003) { for (const o of [e.a, e.b, e.m]) o.stop(t + .6); this.eng = null; return; } e.a.frequency.setTargetAtTime(hov ? f * 3 : f, t, .05); e.b.frequency.setTargetAtTime(hov ? f * 3.02 : f * .5, t, .05); e.m.frequency.setTargetAtTime(hov ? 5 : f * .25, t, .05); e.k.frequency.setTargetAtTime(hov ? 900 : 260 + f * 5, t, .06);
+  }
+  beds() { this.engine(0, 60); for (const id of Object.keys(this.on || {})) this.bed(id, 0, 400); }
 
   ambience(kind) {
     this.stopAmbience(); if (!this.ctx || !kind) return; const c = this.ctx, g = this.amb = c.createGain(); g.gain.value = 0; g.gain.linearRampToValueAtTime(1, c.currentTime + 2); g.connect(this.master);

@@ -92,9 +92,9 @@ export const terrain = {
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( tN.b, .08, 1.0 ) * ( 1.0 - .55 * wet );')
         .replace('#include <normal_fragment_maps>', lo ? '' : 'vec2 nn = ( tN.xy * 2.0 - ( 1.0 - kLava ) ) * ( 1.0 - kLava ) * 1.15; vec3 nW = normalize( gN + vec3( nn.x, 0.0, nn.y ) ); normal = normalize( ( viewMatrix * vec4( nW, 0.0 ) ).xyz );')
         .replace('#include <lights_fragment_maps>', IBL)
-        .replace('#include <aomap_fragment>', 'vec3 gi = max( vBk.rgb, vec3( uFloor ) ); reflectedLight.indirectDiffuse = diffuseColor.rgb * gi; reflectedLight.indirectSpecular *= min( 1.0, dot( gi, vec3( .3333 ) ) * uOpen );');
+        .replace('#include <aomap_fragment>', 'vec3 gi = max( vBk.rgb, vec3( uFloor ) ); gi += uLift * exp( - gi / uLift ); reflectedLight.indirectDiffuse = diffuseColor.rgb * gi; reflectedLight.indirectSpecular *= min( 1.0, dot( gi, vec3( .3333 ) ) * uOpen );');
       if (lo) f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replaceAll('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= vBk.a;'));
-      sh.fragmentShader = `varying vec4 vKw, vBk; varying vec3 vWp, vNw; uniform mediump sampler2DArray uC, uN; uniform sampler2D uMask, uNoise; uniform float uTime, uOpen, uFloor;\n${LAVA}\n` + f;
+      sh.fragmentShader = `varying vec4 vKw, vBk; varying vec3 vWp, vNw; uniform mediump sampler2DArray uC, uN; uniform sampler2D uMask, uNoise; uniform float uTime, uOpen, uFloor, uLift;\n${LAVA}\n` + f;
     };
     m.customProgramCacheKey = () => 'sol' + lo; return m;
   },

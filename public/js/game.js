@@ -36,14 +36,14 @@ class Entity {
     const a = b[0], c = b[1] || a, k = c === a ? 1 : clamp((t - a[0]) / (c[0] - a[0]), 0, 1.25), px = this.pos.x, pz = this.pos.z;
     this.pos.set(a[1] + (c[1] - a[1]) * k, a[2] + (c[2] - a[2]) * k, a[3] + (c[3] - a[3]) * k); this.yaw = a[4] + wrap(c[4] - a[4]) * k; this.pitch = a[5] + (c[5] - a[5]) * k; this.fl = c[6]; this.air = c[8]; if (c[7] !== this.w) this.gun(c[7]);
     if (dt > 0) { const f = Math.min(1, dt * 12); this.vel.x += ((this.pos.x - px) / dt - this.vel.x) * f; this.vel.z += ((this.pos.z - pz) / dt - this.vel.z) * f; if (this.vel.lengthSq() > 150) this.vel.set(0, 0, 0); }
-    S.root.position.copy(this.pos); S.root.rotation.y = this.yaw; const s = Math.sin(this.yaw), o = Math.cos(this.yaw), d = cam.distanceTo(this.pos);
+    const seat = this.g.br?.gear.place(this); S.root.position.copy(this.pos); if (seat) this.g.br.gear.quat(seat.c, S.root.quaternion); else S.root.rotation.set(0, this.yaw, 0); if (seat) { this.vel.set(0, 0, 0); if (seat.n) S.root.quaternion.multiply(turn.setFromAxisAngle(YAX, wrap(this.yaw - seat.c.yaw))); } const s = Math.sin(this.yaw), o = Math.cos(this.yaw), d = cam.distanceTo(this.pos);
     const q = this.g.app.q, vis = this.see(dt, cam, d), z = d * this.g.zoomK, sp = Math.hypot(this.vel.x, this.vel.z); this.show(vis); this.vis = vis; this.rl -= dt;
     const every = z < q.pose[0] ? 1 : z < q.pose[1] ? 2 : 3, late = (this.skipDt || 0) + dt;
     if (this.em) { const e = this.em, since = performance.now() / 1000 - e.at; if (d < 45 && !this.tune) this.tune = this.g.app.audio.music(e.id, { x: this.pos.x, y: this.pos.y + 1.2, z: this.pos.z }, since); else if (d > 55 && this.tune) { this.tune.stop(); this.tune = null; } if (vis) { S.detail(z < q.lod[0] ? 1 : z < q.lod[1] ? 2 : 3); S.dance(e.id, since); this.skipDt = 9; } }
     else if (!vis) { S.idle(dt, sp); this.skipDt = 9; this.skip = 0; }
-    else { S.detail(z < q.lod[0] ? 1 : z < q.lod[1] ? 2 : 3); if (++this.skip < every && this.skipDt < 9) this.skipDt = late; else { this.skip = 0; this.skipDt = 0; S.pose(Math.min(late, .1), { mx: this.vel.x * o - this.vel.z * s, mz: -this.vel.x * s - this.vel.z * o, pitch: this.pitch, crouch: this.fl & FL.CROUCH, sprint: this.fl & FL.SPRINT, air: this.fl & FL.AIR, slide: this.fl & FL.SLIDE, sky: this.air > 1 ? this.air - 1 : 0, ads: this.fl & FL.ADS, reload: this.fl & FL.RELOAD || this.rl > 0, lean: this.fl & FL.LEANL ? -1 : this.fl & FL.LEANR ? 1 : 0 }); } }
+    else { S.detail(z < q.lod[0] ? 1 : z < q.lod[1] ? 2 : 3); if (++this.skip < every && this.skipDt < 9) this.skipDt = late; else { this.skip = 0; this.skipDt = 0; S.pose(Math.min(late, .1), { ride: seat && { k: seat.c.k, drv: !seat.n }, steer: seat?.c.st, mx: this.vel.x * o - this.vel.z * s, mz: -this.vel.x * s - this.vel.z * o, pitch: this.pitch, crouch: this.fl & FL.CROUCH, sprint: this.fl & FL.SPRINT, air: this.fl & FL.AIR, slide: this.fl & FL.SLIDE, sky: this.air > 1 ? this.air - 1 : 0, ads: this.fl & FL.ADS, reload: this.fl & FL.RELOAD || this.rl > 0, lean: this.fl & FL.LEANL ? -1 : this.fl & FL.LEANR ? 1 : 0 }); } }
     if (!(this.fl & FL.SLIDE)) this.slid = false; else if (!this.slid) { this.slid = true; if (d < 26) this.g.app.audio.slide(this.g.floor(this.pos), this.pos); }
-    const n = Math.floor(S.phase * 2); if (n !== this.stepN) { this.stepN = n; if (S.spd > 2.6 && !(this.fl & (FL.AIR | FL.SLIDE)) && d < 26) this.g.app.audio.step(this.g.floor(this.pos), this.pos, this.fl & FL.CROUCH ? .25 : S.spd > 5 ? 1.7 : 1.1); }
+    const n = Math.floor(S.phase * 2); if (n !== this.stepN) { this.stepN = n; if (!seat && S.spd > 2.6 && !(this.fl & (FL.AIR | FL.SLIDE)) && d < 26) this.g.app.audio.step(this.g.floor(this.pos), this.pos, this.fl & FL.CROUCH ? .25 : S.spd > 5 ? 1.7 : 1.1); }
     if (vis && (this.probeAt -= dt) < 0) { this.probeAt = .22; this.g.world.probe(this.pos.x, this.pos.y + 1.1, this.pos.z, S.probe.value); }
     if (this.g.therm) { const v = S.probe.value; v.fill(0); v[0] = v[1] = v[2] = 14; this.probeAt = 0; }
   }
@@ -138,13 +138,13 @@ export class Game {
     const A = this.app, S = A.S, inp = A.input, b = this.body, ph = this.world.physics, now = performance.now() / 1000; if (!this.me) return;
     if (this.tasks) { const due = []; this.tasks = this.tasks.filter(t => (t[0] -= dt) > 0 || (due.push(t), false)); for (const t of due) t[1](); }
     const play = this.alive && this.state === 'play'; let zoom = 1; const want = S.fov;
-    if (this.pick && !(play && inp.locked && inp.on)) this.closeWheel(); if (play && inp.on && inp.locked && !this.br?.air) this.wheel(inp); if (this.em && (!play || !this.pick && (inp.tap || inp.click[2] || ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyC', 'KeyG', 'KeyV', 'KeyR', 'KeyQ', 'KeyE'].some(k => inp.hit.has(k))))) { this.stopDance(); inp.fire = inp.tap = false; inp.click.fill(false); }
+    if (this.pick && !(play && inp.locked && inp.on)) this.closeWheel(); if (play && inp.on && inp.locked && !this.br?.air && !this.br?.gear.mine) this.wheel(inp); if (this.em && (!play || !this.pick && (inp.tap || inp.click[2] || ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyC', 'KeyG', 'KeyV', 'KeyR', 'KeyQ', 'KeyE'].some(k => inp.hit.has(k))))) { this.stopDance(); inp.fire = inp.tap = false; inp.click.fill(false); }
     const away = this.br?.frame(dt, cam, inp, now); this.third = !!this.em || !!away; if (away) { this.scoped = false; this.setTherm(false); } else if (play && this.em) this.danceFrame(dt, cam, inp);
     else if (play) {
       const w = this.wd, op = this.optic(), active = inp.on && inp.locked, help = this.br?.move(); this.br?.tick(dt, now); this.ready -= dt; this.cd = Math.max(this.cd - dt, -.02);
       this.ads = active && inp.aim && this.cur !== 'knife' && !w.item && this.reload <= 0 && !b.mantle && this.ready < .1; const z = OPTICS[op][1], big = op === 'acog' || op === 'scope' || op === 'thermal'; zoom = 1 + (z - 1) * Math.pow(A.vm.ads, 1.5); if (big && A.vm.ads < .82) zoom = 1 + A.vm.ads * .25;
       const fovR = Math.tan(rad(this.fov / 2)) / Math.tan(rad(want / 2)); if (active) b.look(inp, S.sens, zoom > 1.1 ? fovR * S.adsSens : 1, S.inv);
-      b.move(dt, inp, ph, { ads: this.ads, busy: this.reload > 0 && !w.shell || inp.fire && this.cd > 0, mult: w.move * (help?.slow || 1), lift: help?.lift ?? null, wet: help?.wet, onSlide: () => A.audio.slide(this.floor(b.p)), onMantle: () => A.audio.tick({ f: 500, f1: 900, d: .22, g: .22, q: .7 }) });
+      b.move(dt, inp, ph, { ads: this.ads, busy: this.reload > 0 && !w.shell || inp.fire && this.cd > 0, mult: w.move * (help?.slow ?? 1), lift: help?.lift ?? null, wet: help?.wet, hold: help?.hold, hook: help?.hook, jump: help?.jump, jet: help?.jet, onSlide: () => A.audio.slide(this.floor(b.p)), onMantle: () => A.audio.tick({ f: 500, f1: 900, d: .22, g: .22, q: .7 }) });
       if (b.landed > 3) { A.vm.land = Math.min(1.6, b.landed / 6); A.audio.step(this.floor(b.p), null, 1.3); this.shake = Math.max(this.shake, b.landed * .02); } if (b.jumped) A.audio.step(this.floor(b.p), null, .7);
       const st = Math.floor(b.dist / (b.sprint ? 2.15 : 1.65)); if (st !== this.stp) { this.stp = st; if (b.speed > 1) A.audio.step(this.floor(b.p), null, b.crouch ? .16 : b.sprint ? .85 : .5); }
       if (active) {
@@ -197,7 +197,7 @@ export class Game {
       case 'pts': ui.points(m.n, m.why); break;
       case 'kill': this.killed(m); break;
       case 'sc': this.scores = m.sc; break;
-      case 'ex': { const p = new V3(m.x, m.y, m.z), d = p.distanceTo(A.cam.position); this.fx.explode(p); this.boomK = clamp(5 - d * .22, 0, 4); A.audio.shot('frag', p, 0, !this.world.physics.clear(A.cam.position.x, A.cam.position.y, A.cam.position.z, m.x, m.y + .5, m.z, .4)); break; }
+      case 'ex': { const p = new V3(m.x, m.y, m.z), d = p.distanceTo(A.cam.position); this.fx.explode(p); if (m.b) { this.fx.explode(p.clone().add(new V3(rnd(-1, 1), 1.4, rnd(-1, 1)))); A.audio.tick({ f: 90, f1: 38, d: 1.1, g: 1.6, type: 'lowpass', pos: p, ref: 9 }); } this.boomK = clamp((m.b ? 8 : 5) - d * .22, 0, m.b ? 6 : 4); A.audio.shot('frag', p, 0, !this.world.physics.clear(A.cam.position.x, A.cam.position.y, A.cam.position.z, m.x, m.y + .5, m.z, .4)); break; }
       case 'smk': { const p = new V3(m.x, m.y, m.z); this.fx.smoke(p); A.audio.tick({ f: 2600, f1: 900, d: 1.6, g: .5, q: .6, pos: p, ref: 4 }); break; }
       case 'rl': { const e = this.ents.get(m.id); if (e) { e.rl = 1.6; if (e.pos.distanceTo(A.cam.position) < 18) { const p = e.pos.clone(); A.audio.mech(e.w, 0, .1, p); A.audio.mech(e.w, 1, .9, p); } } break; }
       case 'cap': { const good = m.o >= 0 ? m.o === this.me.tm : m.by === this.me.tm; ui.say(m.o < 0 ? `Zone ${m.n} neutralisée` : good ? `Zone ${m.n} capturée` : `Zone ${m.n} perdue`, good); A.audio.cap(good); break; }
@@ -221,6 +221,6 @@ export class Game {
   die(s, m, yaw) { const l = Math.hypot(m.x, m.z) || 1, x = m.x / l, z = m.z / l, c = Math.cos(yaw), n = Math.sin(yaw); s.die(x * c - z * n || .01, x * n + z * c); }
 }
 const STILL = { down: () => false, k: new Set(), hit: new Set(), pad: false };
-const rnd = (a, b) => a + Math.random() * (b - a);
+const rnd = (a, b) => a + Math.random() * (b - a), turn = new THREE.Quaternion(), YAX = new V3(0, 1, 0);
 const NM = new THREE.MeshStandardMaterial({ color: '#3f4a30', roughness: .7 }), SM = new THREE.MeshStandardMaterial({ color: '#7d8488', roughness: .6 });
 function nadeMesh(k) { const m = k === 'smoke' ? new THREE.Mesh(new THREE.CylinderGeometry(.032, .032, .13, 12), SM) : new THREE.Mesh(new THREE.SphereGeometry(.045, 12, 10), NM), c = new THREE.Mesh(new THREE.CylinderGeometry(.014, .018, .035, 8), SM); c.position.y = k === 'smoke' ? .08 : .055; m.add(c); m.castShadow = true; return m; }

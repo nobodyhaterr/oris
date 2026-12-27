@@ -6,6 +6,7 @@ import random
 
 from bots import CROUCH, LEVELS, SPRINT, Brain, wrap
 from game import AIR, MAX_PLAYERS, WEAPONS, Player, Room, Socket, now, num
+from engins import BLAST, JET, Car, Gear
 from voltar import BOSS, Voltar
 
 WAIT = int(os.environ.get("ORIS_WAIT", 16))                             # secondes sur la place avant le décollage
@@ -14,7 +15,7 @@ SLOTS = 5
 BOOST = (1, 1.06, 1.13, 1.22)         # dégâts selon la qualité de l'arme
 NONE = {"p": "knife", "po": "iron", "s": "knife", "so": "iron", "g": "frag", "sup": 0, "fin": 0}
 AMMO = {"l": (36, 270), "m": (30, 240), "c": (8, 48), "p": (8, 40), "f": (6, 24), "o": (2, 10)}      # par lot, maximum
-STACK = {"ban": 5, "kit": 2, "frag": 4, "smoke": 4}
+STACK = {"ban": 5, "kit": 2, "frag": 4, "smoke": 4, "trap": 3, "bomb": 3, "grap": 10}
 HEAL = {"ban": (2.6, 25), "kit": (5.5, 100)}                                                        # durée, vie rendue
 # poids d'apparition des armes : au sol, dans un coffre, dans un coffre rare
 GUNS = {"glock": (9, 2, 0), "m1911": (9, 3, 0), "deagle": (4, 4, 2), "mp5": (10, 8, 3), "m870": (8, 6, 2), "benelli": (4, 6, 6), "ak47": (7, 9, 6), "m4": (7, 9, 6),
@@ -336,7 +337,7 @@ class Hunter(Brain):
                 self.room.damage(q, me, random.uniform(13, 28) * me.boost, me.cur, random.random() < self.lv["head"])
 
 
-class Royale(Room):
+class Royale(Gear, Room):
     BRAIN = Hunter
 
     def __init__(self, name, map, mode, bots, diff, minutes, squad=1):
@@ -356,6 +357,7 @@ class Royale(Room):
         self.shots, self.shot_n, self.hot, self.tn = {}, 0, [], 0
         self.hash, self.hash_at, self.views, self.count = {}, 0, [], [0, 0]
         self.boss = None
+        self.gear_reset()
         for p in self.players.values():
             self.fresh(p)
 
@@ -364,7 +366,7 @@ class Royale(Room):
         p.air, p.using, p.rl, p.snare, p.place = 0, None, None, 0, 0
         p.lo, p.cur, p.boost = dict(NONE), "knife", 1
         p.peak, p.out, p.spec, p.sticky, p.again = 0, 0, None, 0, False
-        p.respawn = 0
+        p.respawn, p.ride, p.swing, p.jet, p.fuel = 0, None, 0, False, 1.0
 
     def info(self):
         return {**super().info(), "max": MAX_PLAYERS, "squad": self.squad, "br": getattr(self, "phase", "wait")}
@@ -374,7 +376,7 @@ class Royale(Room):
         o = super().full()
         o["squad"] = self.squad
         o["b"] = {"ph": self.phase, "left": self.at - t, "loot": [pack(i) for i in self.items.values()], "open": sorted(self.opened), "al": self.count,
-                  "bus": self.bus_msg(t), "zn": self.zone_msg(t), "v": self.boss and [self.boss.max, *self.boss.msg()]}
+                  "bus": self.bus_msg(t), "zn": self.zone_msg(t), "v": self.boss and [self.boss.max, *self.boss.msg()], **self.gear_msg(t)}
         return o
 
     def add(self, p, team=None):
@@ -451,10 +453,11 @@ class Royale(Room):
             if p.brain:
                 p.brain.plan()
         self.scatter()
+        self.garage()
         self.count = self.alive()
         self.began, self.began_n = t, max(2, self.count[0])
         self.next_zone(t, first=True)
-        self.cast({"t": "go", "tm": [[p.id, p.team] for p in people], "loot": [pack(i) for i in self.items.values()], "bus": self.bus_msg(t), "zn": self.zone_msg(t), "al": self.count, "v": self.boss and [self.boss.max, *self.boss.msg()]})
+        self.cast({"t": "go", "tm": [[p.id, p.team] for p in people], "loot": [pack(i) for i in self.items.values()], "bus": self.bus_msg(t), "zn": self.zone_msg(t), "al": self.count, "v": self.boss and [self.boss.max, *self.boss.msg()], **self.gear_msg(t)})
         self.add_l.clear()
 
     def bus_msg(self, t):
@@ -518,10 +521,17 @@ class Royale(Room):
                 self.drop("ban", random.randint(1, 3), 0, x, y, z, i)
             elif a < .93:
                 self.drop("frag", random.randint(1, 2), 0, x, y, z, i)
-            elif a < .97:
+            elif a < .955:
                 self.drop("smoke", 1, 0, x, y, z, i)
+            elif a < .985:
+                self.special(x, y, z, i)
             else:
                 self.drop("kit", 1, 0, x, y, z, i)
+
+    def special(self, x, y, z, i=-1, spread=0.0):
+        """Équipement rare : piège, bombe, grappin ou jetpack."""
+        w, n = random.choices((("trap", 2), ("bomb", 2), ("grap", 6), ("jet", 1)), (30, 26, 28, 16))[0]
+        self.drop(w, n, 0, x, y, z, i, spread)
 
     def ammo(self, x, y, z, i, spread):
         k = random.choices(list(AMMO), (30, 34, 16, 12, 5, 3))[0]
@@ -545,6 +555,8 @@ class Royale(Room):
         a = WEAPONS[w]["ammo"]
         self.drop("a_" + a, round(AMMO[a][0] * 1.5), 0, x, y, z, -1, .9)
         self.drop(*random.choice((("ban", 3), ("ban", 2), ("frag", 2), ("smoke", 2), ("kit", 1))), 0, x, y, z, -1, .9)
+        if kind == 3 or random.random() < .3:
+            self.special(x, y, z, -1, 1.1)
         if kind == 3:
             self.drop("kit", 1, 0, x, y, z, -1, 1)
             w, q = self.gun(2)
@@ -563,6 +575,11 @@ class Royale(Room):
             self.take(i)
             p.am[w[2]] += min(room, n)
             return self.inv(p)
+        if w == "jet":
+            if p.jet:
+                return p.send({"t": "no", "s": "Tu portes déjà un jetpack"})
+            self.take(i)
+            return self.strap(p, True)
         new = -1
         if w in STACK:
             for s in p.inv:
@@ -600,6 +617,10 @@ class Royale(Room):
             self.drop(s["w"], s["n"], s["q"], f[0], y, f[1])
             if p.sel == k:
                 self.hold(p, -1)
+
+    def strap(self, p, on):
+        p.jet, p.fuel = on, 1.0
+        self.cast({"t": "jt", "id": p.id, "on": int(on)})
 
     def use_up(self, p, k):
         s = p.inv[k]
@@ -662,6 +683,8 @@ class Royale(Room):
             return
         if v is self.boss:
             return self.wound(v, by, dmg, w, head)
+        if isinstance(v, Car):
+            return self.dent(v, by, dmg, w)
         if v.using:
             v.using = None
             v.send({"t": "ux"})
@@ -670,7 +693,10 @@ class Royale(Room):
         super().damage(v, by, dmg, w, head, src)
 
     def foe(self, i):
-        return self.boss if i == BOSS else super().foe(i)
+        return self.boss if i == BOSS else self.cars.get(-100 - i) if isinstance(i, int) and i < -100 else super().foe(i)
+
+    def blast(self, w):
+        return BLAST.get(w) or super().blast(w)
 
     def wound(self, v, by, dmg, w, head):
         """Dégâts infligés au boss."""
@@ -695,11 +721,15 @@ class Royale(Room):
 
     def explode(self, x, y, z, by, w="frag"):
         super().explode(x, y, z, by, w)
+        top, far = self.blast(w)
         v = self.boss
-        if v and by is not v:
-            d = math.dist((x, y, z), (v.x, v.y + 1.4, v.z))
-            if d < 7.5:
-                self.wound(v, by, 190 * (1 - d / 7.5) ** .8, w, False)
+        d = v and math.dist((x, y, z), (v.x, v.y + 1.4, v.z))
+        if v and d < far:
+            self.wound(v, by, top * 1.2 * (1 - d / far) ** .8, w, False)
+        for c in list(self.cars.values()):
+            d = math.dist((x, y, z), (c.x, c.y + .6, c.z))
+            if c.alive and d < far:
+                self.dent(c, by, top * 2 * (1 - d / far) ** .8, w)
 
     def pace(self, t):
         """Rythme des combats entre bots que personne ne voit : la manche dure sept à huit minutes."""
@@ -720,9 +750,13 @@ class Royale(Room):
         if self.phase == "wait":
             return self.spawn(v)
         v.air = 0
+        self.leave(v, True)
         super().kill(v, by, w, head)
         v.respawn = 0
         y = self.world.ground(v.x, v.z, v.y + .6)
+        if v.jet:
+            self.strap(v, False)
+            self.drop("jet", 1, 0, v.x, y, v.z, -1, 1.2)
         for s in v.inv:
             if s:
                 self.drop(s["w"], s["n"], s["q"], v.x, y, v.z, -1, 1.3)
@@ -864,6 +898,7 @@ class Royale(Room):
             v.tick(t, dt * 2)
             if self.boss:
                 self.near({"t": "vb", "n": round(t, 3), "p": v.msg()}, v.x, v.z, None, 210)
+        self.tick_gear(t)
         self.tick_nades(dt)
         self.tick_shots(t, dt)
         if self.state == "play" and self.tn % 2 == 0:
@@ -917,6 +952,9 @@ class Royale(Room):
             self.add_l, self.del_l, self.open_l = [], [], []
         if self.nades:
             ev += ',"g":' + json.dumps([[i, g["k"], round(g["p"][0], 2), round(g["p"][1], 2), round(g["p"][2], 2)] for i, g in self.nades.items()], separators=(",", ":"))
+        run = [c.row() for c in self.cars.values() if c.at > t - .5] if self.state == "play" else ()
+        if run:
+            ev += ',"v":' + json.dumps(run, separators=(",", ":"))
         far = 330 if self.tn % 6 == 0 else 150
         for p, vx, vz in self.views:
             l = [f for i, (x, z, tm, f) in frag.items() if abs(x - vx) < far and abs(z - vz) < far or tm == p.team or i == p.spec]
@@ -943,6 +981,9 @@ class Royale(Room):
                     h = Brain.hit_player(q, p, d, lim)
                     if h:
                         lim, hit = h[0], (q, h[1])
+            for c in self.cars.values():
+                if c.team != s["by"].team and math.dist((c.x, c.y + .6, c.z), p) < c.spec["r"] + .5 and s["w"] == "gl":
+                    lim, hit = 0, (c, "b")
             h = self.boss and self.boss.hit(p, d, min(lim, L))
             if h:
                 lim, hit = h[0], (self.boss, h[1])
@@ -1001,6 +1042,8 @@ class Royale(Room):
         elif not p.alive or p.air or self.state != "play":
             if k == "say":
                 super().message(p, m)
+        elif self.gadget(p, k, m, t):
+            return
         elif k == "pk":
             it = self.items.get(m.get("i"))
             if it and math.dist((it["x"], it["y"], it["z"]), (p.x, p.y + .5, p.z)) < 3.6:
@@ -1064,13 +1107,22 @@ class Royale(Room):
         """Position envoyée par le joueur : vitesses et changements d'état contrôlés."""
         x, y, z = num(m.get("x"), -self.bx, self.bx, p.x), num(m.get("y"), -30, self.by, p.y), num(m.get("z"), -self.bz, self.bz, p.z)
         gap, air = min(1.0, t - p.moved), int(num(m.get("a"), 0, 3))
-        up = 14 if self.lift(p.x, p.z, p.y) else 7
-        if math.hypot(x - p.x, z - p.z) > (27 if p.air else 14) * gap + 1.8 or y - p.y > up * gap + 2.4 or t < p.snare and math.hypot(x - p.x, z - p.z) > .6:
+        if p.ride:                                          # transporté : seul le regard et l'objet en main changent
+            p.yaw, p.pitch, p.fl = num(m.get("yaw"), -1e4, 1e4), num(m.get("pitch"), -1.6, 1.6), 0
+            k = int(num(m.get("k"), -1, SLOTS - 1, -1))
+            if k != p.sel:
+                self.hold(p, k)
+            return
+        jet = p.jet and int(num(m.get("fl"), 0, 511)) & JET
+        if p.jet:
+            p.fuel = max(-1, p.fuel - gap * .3) if jet else min(1, p.fuel + (0 if int(num(m.get("fl"), 0, 511)) & AIR else gap * .3))
+        up = 14 if self.lift(p.x, p.z, p.y) else 27 if t < p.swing else 10 if jet and p.fuel > -.4 else 7
+        if math.hypot(x - p.x, z - p.z) > (27 if p.air or t < p.swing else 14) * gap + 1.8 or y - p.y > up * gap + 2.4 or t < p.snare and math.hypot(x - p.x, z - p.z) > .6:
             p.send({"t": "tp", "x": round(p.x, 2), "y": round(p.y, 2), "z": round(p.z, 2)})
             p.moved = t
             return
         p.x, p.y, p.z, p.moved = x, y, z, t
-        p.yaw, p.pitch, p.fl = num(m.get("yaw"), -1e4, 1e4), num(m.get("pitch"), -1.6, 1.6), int(num(m.get("fl"), 0, 255))
+        p.yaw, p.pitch, p.fl = num(m.get("yaw"), -1e4, 1e4), num(m.get("pitch"), -1.6, 1.6), int(num(m.get("fl"), 0, 511))
         if p.air:
             if air == 3:
                 p.air = 3
@@ -1085,7 +1137,9 @@ class Royale(Room):
             self.hold(p, k)
             p.using = p.rl = None
         # chute : le serveur mesure la hauteur perdue
-        if p.fl & AIR:
+        if jet or t < p.swing:
+            p.peak = y
+        elif p.fl & AIR:
             p.peak = max(p.peak, y)
         else:
             h = p.peak - y
@@ -1097,6 +1151,8 @@ class Royale(Room):
 
     def player_fire(self, p, m, t):
         w = m.get("w")
+        if p.ride and p.ride[1] == 0:                       # les deux mains sur le guidon
+            return
         if w in WEAPONS and WEAPONS[w].get("proj"):
             o, d = [num(q, -300, 300) for q in m.get("o", [])[:3]], [num(q, -1, 1) for q in m.get("d", [])[:3]]
             if len(o) == 3 and len(d) == 3 and self.armed(p, w) and math.dist(o, (p.x, p.eye, p.z)) < 2.5 and self.spend(p, w):
