@@ -4,6 +4,7 @@ import { probe as light, lit } from './light.js';
 import { buildGun, gunMaterials } from './guns.js';
 import { SKINS, skinMaterials } from './skins.js';
 import { RARITY } from './pass.js';
+import { Soldier } from './soldier.js';
 
 const P = Math.PI, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), seg = (t, a, b) => { t = clamp((t - a) / (b - a)); return t * t * (3 - 2 * t); }, back = t => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
 const HALO = 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
@@ -30,7 +31,13 @@ export class Studio {
   gun(id, { optic = 'iron', sup = 0, fin = 0, skin = '' } = {}) {
     const cheap = !!this.a.q.cheap, k = [id, optic, sup, fin, skin, cheap].join(); if (this.key === k) return; this.key = k; this.crate && (this.crate.visible = false); this.opening = null; this.ray.visible = false;
     let g = this.cache.get(k); if (!g) { const m = gunMaterials(this.probe, fin); g = buildGun(id, { optic, sup, mats: skin ? skinMaterials(skin, this.probe, m, this.pulse, cheap) : m, skin, shadow: false }); this.cache.set(k, g); if (this.cache.size > 12) { const o = this.cache.keys().next().value; this.cache.delete(o); } }
-    this.turn.clear(); this.g = g; const I = g.info, L = this.len = I.muzzle[0] + I.stock; g.root.position.set(0, I.knife ? 0 : -.05, (I.muzzle[0] - I.stock) / 2); g.root.rotation.set(0, 0, 0); this.turn.add(g.root); this.pop = 0; this.yaw = 0; const K = SKINS[skin]; this.tint(K ? new THREE.Color(...K.glow.map(v => Math.min(1, v * .9 + .05))) : '#8fa2b0'); this.size = Math.max(L, .5);
+    this.turn.clear(); this.who = false; this.g = g; const I = g.info, L = this.len = I.muzzle[0] + I.stock; g.root.position.set(0, I.knife ? 0 : -.05, (I.muzzle[0] - I.stock) / 2); g.root.rotation.set(0, 0, 0); this.turn.add(g.root); this.pop = 0; this.yaw = 0; const K = SKINS[skin]; this.tint(K ? new THREE.Color(...K.glow.map(v => Math.min(1, v * .9 + .05))) : '#8fa2b0'); this.size = Math.max(L, .5);
+  }
+  // Présente un soldat en tenue. gun : [arme, viseur, silencieux, finition, skin]
+  man(look, gun, col) {
+    const cheap = !!this.a.q.cheap, k = 'tenue' + JSON.stringify([look, gun, cheap]); if (this.key === k) return; this.key = k; if (this.crate) this.crate.visible = false; this.opening = null; this.ray.visible = false;
+    if (this.sol && this.sol.plain !== cheap) { this.sol.dispose(); this.sol = null; } if (this.sol) this.sol.setLook(look); else { this.sol = new Soldier(look, { cheap }); this.sol.probe.value.set(this.probe.value); this.sol.root.position.y = -.93; }
+    this.sol.setGun(...gun); this.turn.clear(); this.turn.add(this.sol.root); this.g = null; this.who = true; this.pop = 0; this.yaw = 0; this.size = 1.5; this.tint(col);
   }
   // Caisson militaire ; kind : 0 standard, 1 blindé.
   box(kind) {
@@ -41,16 +48,17 @@ export class Studio {
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(.075, 0), hot); gem.scale.z = .45; gem.position.set(0, .215, .292); G.add(gem); const latch = [-.24, .24].map(x => { const l = new THREE.Group(); l.position.set(x, .36, .295); B(l, edge, 0, 0, .012, .085, .10, .03); G.add(l); return l; });
     const leak = new THREE.Mesh(new THREE.PlaneGeometry(1.12, .56).rotateX(-P / 2), add('vec2 q = abs(vU - .5) * 2.; a = 1.4 * smoothstep(1., .3, max(q.x, q.y));')); leak.position.y = .384; G.add(leak, lid); G.userData = { lid, latch, leak, gem }; this.scene.add(G); (this.boxes ||= [])[kind] = G; G.visible = false; return G;
   }
-  crateView(kind) { const k = 'caisson' + kind; if (this.key === k) return; this.key = k; this.turn.clear(); this.g = null; for (const b of this.boxes || []) if (b) b.visible = false; const c = this.crate = this.box(kind), u = c.userData; c.visible = true; c.position.set(0, -.26, 0); c.scale.setScalar(1); u.lid.rotation.x = 0; u.latch.forEach(l => { l.rotation.x = 0; l.visible = true; }); u.leak.material.uniforms.o.value = 0; this.opening = null; this.ray.visible = false; this.size = 1.35; this.pop = 0; this.yaw = 0; this.tint(kind ? '#c9a15a' : '#8fa2b0'); }
+  crateView(kind) { const k = 'caisson' + kind; if (this.key === k) return; this.key = k; this.turn.clear(); this.who = false; this.g = null; for (const b of this.boxes || []) if (b) b.visible = false; const c = this.crate = this.box(kind), u = c.userData; c.visible = true; c.position.set(0, -.26, 0); c.scale.setScalar(1); u.lid.rotation.x = 0; u.latch.forEach(l => { l.rotation.x = 0; l.visible = true; }); u.leak.material.uniforms.o.value = 0; this.opening = null; this.ray.visible = false; this.size = 1.35; this.pop = 0; this.yaw = 0; this.tint(kind ? '#c9a15a' : '#8fa2b0'); }
   // Lance l'ouverture ; show : appelé quand l'objet doit apparaître ; done : à la fin.
   open(rar, show, done) { this.opening = { t: 0, rar, show, done, col: RARITY[rar][1] }; }
   burst(n, y, v) { let k = 0; for (let i = 0; i < this.pv.length && k < n; i++) { const p = this.pv[i]; if (p.l > 0) continue; k++; const a = Math.random() * 6.28, r = Math.random() * v; p.l = .6 + Math.random() * 1.3; p.v.set(Math.cos(a) * r, (.4 + Math.random()) * v, Math.sin(a) * r); this.pp.set([(Math.random() - .5) * .8, y, (Math.random() - .5) * .4], i * 3); } }
   update(dt, t, drag) {
     const W = innerWidth, H = innerHeight, c = this.cam, wide = W > 820; this.t = t; this.pop = Math.min(1, (this.pop || 0) + dt * 2.2); const o = this.opening, ease = this.pop >= 1 ? 1 : back(this.pop);
-    const full = this.full, hold = o && o.t < 1.75, dist = (hold ? 1.35 : this.size) * (this.g && !hold ? full ? 1.4 : 1.42 : full ? 1.5 : 1.75) * Math.max(1, (wide ? 1.55 : 1.05) / (W / H)) / Math.tan(c.fov * P / 360) * .5; this.dist = this.dist && !this.jump ? this.dist + (dist - this.dist) * Math.min(1, dt * 7) : dist; this.jump = false; c.aspect = W / H; const [px, up] = this.place || [0, 0], off = wide ? -W * px : 0; c.setViewOffset(W, H, off, up * H, W, H); c.position.set(0, this.g ? .02 : .34 * this.size, this.dist); c.lookAt(0, 0, 0); c.updateMatrixWorld();
+    const full = this.full, hold = o && o.t < 1.75, dist = (hold ? 1.35 : this.size) * (this.g && !hold ? full ? 1.4 : 1.42 : full ? 1.5 : 1.75) * Math.max(1, (wide ? 1.55 : 1.05) / (W / H)) / Math.tan(c.fov * P / 360) * .5; this.dist = this.dist && !this.jump ? this.dist + (dist - this.dist) * Math.min(1, dt * 7) : dist; this.jump = false; c.aspect = W / H; const [px, up] = this.place || [0, 0], off = wide ? -W * px : 0; c.setViewOffset(W, H, off, up * H, W, H); c.position.set(0, this.g ? .02 : this.who ? .12 : .34 * this.size, this.dist); c.lookAt(0, 0, 0); c.updateMatrixWorld();
     this.pulse.value *= Math.exp(-dt * 4); if (Math.sin(t * .8) > .995) this.pulse.value = Math.max(this.pulse.value, .35); this.yaw += dt * .28; this.halo.scale.setScalar(this.size * 3); this.halo.material.uniforms.o.value = .11 + .015 * Math.sin(t * 1.4);
     if (this.g) { const I = this.g.info; this.turn.rotation.set(Math.sin(t * .6) * .05 + .06, -P / 2 + Math.sin(this.yaw) * .45 + (drag || 0) + (1 - ease) * 1.4, I.knife ? .22 : 0, 'YXZ'); this.turn.scale.setScalar(Math.max(.01, .75 + .25 * ease)); this.turn.position.y = Math.sin(t * 1.1) * .006; this.g.tick?.(t, this.kk); }
-    if (this.crate?.visible && !this.g || o) {
+    if (this.who) { this.turn.rotation.set(0, 0, 0); this.turn.scale.setScalar(1); this.turn.position.y = 0; this.sol.root.rotation.y = P + .35 + Math.sin(this.yaw) * .5 + (drag || 0) + (1 - ease) * 1.1; this.sol.pose(dt, { mx: 0, mz: 0, pitch: -.04 }); }
+    if (this.crate?.visible && !this.g && !this.who || o) {
       const C = this.crate, u = C.userData; C.rotation.y = -.42 + (o ? 0 : Math.sin(this.yaw) * .12 + (drag || 0)); if (!o) C.position.y = -.26 - (1 - ease) * .2;
       if (o) { const T = o.t += dt, sh = seg(T, .1, .8) * (1 - seg(T, .95, 1.05)); C.position.x = Math.sin(T * 61) * .010 * sh; C.rotation.z = Math.sin(T * 47) * .012 * sh; if (T > .15 && !o.c) { o.c = 1; this.tint(o.col); } u.leak.material.uniforms.c.value.copy(this.col); u.leak.material.uniforms.o.value = .4 * sh + 2.6 * seg(T, .95, 1.2) * (1 - seg(T, 2, 2.6));
         u.latch.forEach((l, i) => { l.rotation.x = 1.9 * seg(T, .82 + i * .07, .95 + i * .07); }); const op = clamp((T - 1.02) / .42); u.lid.rotation.x = -(op ? back(op) : 0) * 1.95; if (T > 1.06 && !o.b) { o.b = 1; this.burst(120, .0, 1.4 + o.rar * .3); this.sky.grade.bloom = .5; } this.ray.visible = T > 1.02 && T < 2.3; this.ray.position.set(0, .06 + (C.position.y + .26), -.25); this.ray.material.uniforms.o.value = (.45 + o.rar * .2) * seg(T, 1.02, 1.25) * (1 - seg(T, 1.55, 2.3)); this.ray.material.uniforms.t.value = T;

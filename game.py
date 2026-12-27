@@ -191,7 +191,7 @@ class Player:
 
     def set_look(self, d):
         if isinstance(d, dict):
-            self.look = {k: int(num(d.get(k), 0, 20)) for k in ("camo", "skin", "head", "face", "vest", "gear", "pack")}
+            self.look = {k: int(num(d.get(k), 0, 20)) for k in ("camo", "skin", "head", "face", "vest", "gear", "pack", "out")}
 
 
 # ==========================================================================
@@ -279,7 +279,7 @@ class Room:
             b = Player(random.choice([n for n in BOT_NAMES if n not in used] or BOT_NAMES))
             b.brain = self.BRAIN(self, b, self.diff)
             b.look = {"camo": random.randint(0, 7), "skin": random.randint(0, 5), "head": random.randint(0, 5), "face": random.randint(0, 5),
-                      "vest": random.randint(0, 2), "gear": random.randint(0, 4), "pack": random.randint(0, 1)}
+                      "vest": random.randint(0, 2), "gear": random.randint(0, 4), "pack": random.randint(0, 1), "out": random.choice([0, 0, 0, 0, 0, 1, 2, 3])}
             pr = random.choices(PRIM, [{"Fusil d'assaut": 5, "Pistolet-mitrailleur": 4}.get(WEAPONS[k]["cls"], 2) for k in PRIM])[0]
             b.set_loadout({"p": pr, "po": random.choice(WEAPONS[pr]["optics"]), "s": random.choice(SEC), "g": random.choice(["frag", "frag", "smoke"]),
                            "sup": random.random() < .2, "fin": random.randint(0, 5)})

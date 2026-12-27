@@ -1,5 +1,6 @@
 // Progression : expérience, niveaux, rangs, pièces, pass de combat, caissons et boutique. Tout est gardé dans le navigateur du joueur.
 import { SKINS } from './skins.js';
+import { OUTFITS } from './tenue.js';
 
 export const RARITY = [['Commun', '#a9b7c0'], ['Rare', '#4fb0ff'], ['Épique', '#b574ff'], ['Légendaire', '#ffb43a'], ['Ultime', '#ff4a72']];
 export const PASS = ['damas', 'kintsugi', 'givre', 'arcade', 'magma', 'foudre', 'abysse', 'nebuleuse', 'seraphin', 'dragon'], SHOP = ['pixel', 'marbre', 'bonbon', 'carbone', 'relief'], TIERS = 50;
@@ -38,6 +39,7 @@ export const add = i => ITEM[i.id] = i;
 for (const f of [...PASS, ...SHOP]) SKINS[f].all.forEach((id, v) => { const K = SKINS[id], sh = SHOP.includes(f); for (const k of ['w', 'k']) add({ id: k + ':' + id, k, skin: id, fam: f, v, r: K.r, n: k === 'w' ? K.n : 'Couteau ' + K.n, sub: K.vn || 'Origine', shop: sh, price: sh ? (K.r ? [650, 850] : [350, 450])[k === 'w' ? 0 : 1] * (v ? .4 : 1) : 0, base: !v }); });
 for (const [id, n, r, b] of TITLES) add({ id: 't:' + id, k: 't', r, n, sub: 'Titre', shop: !!b, price: r ? 220 : 120 });
 for (const [id, n, r, , b] of BANNERS) if (id !== 'encre') add({ id: 'b:' + id, k: 'b', r, n, sub: 'Bannière', shop: !!b, price: r ? 260 : 160 });
+OUTFITS.forEach((o, i) => { if (o) add({ id: 'o:' + o.id, k: 'o', out: i, r: o.r, n: o.n, sub: o.by, shop: !!o.prix, price: o.prix || 0, free: !o.prix }); });       // free : donnée par un palier du pass, donc absente des caissons
 export const title = id => ITEM['t:' + id]?.n || '';
 
 // Caissons : [nom, chances par rareté en %]
@@ -75,7 +77,7 @@ export class Progress {
   can(w, skin) { return !skin || this.has((w === 'knife' ? 'k:' : 'w:') + skin); }
   give(id) { if (this.has(id)) return false; this.p.own[id] = 1; return true; }
   // Récompenses d'un palier : caisson, et une collection entière tous les cinq paliers.
-  tier(n) { const big = n % 5 === 0, f = big && n <= TIERS ? PASS[n / 5 - 1] : null; return { n, box: big ? 1 : 0, coins: 50, items: f ? ['w:' + f, 'k:' + f] : [] }; }
+  tier(n) { const big = n % 5 === 0, f = big && n <= TIERS ? PASS[n / 5 - 1] : null, o = OUTFITS.find(x => x?.t === n); return { n, box: big ? 1 : 0, coins: 50, items: f ? ['w:' + f, 'k:' + f] : o ? ['o:' + o.id] : [] }; }
   levels() { const n = this.lv.n, out = []; while (this.p.lv < n) { const t = this.tier(++this.p.lv); this.p.box[t.box]++; if (this.p.lv > 1) this.p.coins += t.coins; t.items.forEach(i => this.give(i)); out.push(t); } if (out.length) this.a.save(); return out; }
   // Début de manche : compteur des gains.
   begin(room) { const p = this.p; this.run = { at: performance.now(), xp0: p.xp, rp0: p.rp, coins0: p.coins, parts: new Map(), ups: [], k: [.8, 1, 1.2][room?.diff ?? 1] || 1, br: room?.mode === 'br', done: false }; }

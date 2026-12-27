@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { smin, capsule, slab, skin } from './volume.js';
 import { lit } from './light.js';
 import { camo } from './textures.js';
+import { OUTFITS } from './tenue.js';
 
 const V3 = THREE.Vector3, L0 = .26;
 // doigt : articulation de départ [x, y, z], longueurs des trois phalanges, rayons
@@ -81,6 +82,6 @@ export class Mains {
     for (let i = 0; i < 4; i++) { const b = a.fb, j = i * 3, o = i * 4; b[j].quaternion.setFromAxisAngle(X, c[o + 3]).multiply(q.setFromAxisAngle(Y, c[o] * s)); b[j + 1].quaternion.setFromAxisAngle(Y, c[o + 1] * s); b[j + 2].quaternion.setFromAxisAngle(Y, c[o + 2] * s); }
     const ax = TA.clone(); ax.y *= s; ax.z *= s; const [b0, b1, b2] = a.tb; b0.quaternion.setFromAxisAngle(X, -c[16]).multiply(q.setFromAxisAngle(Y, c[17] * s)).multiply(q.setFromAxisAngle(Zx, c[18] * s)); b1.quaternion.setFromAxisAngle(ax, c[19]); b2.quaternion.setFromAxisAngle(ax, c[20]);
   }
-  dress(L) { this.smat.map = camo(L.camo); this.smat.needsUpdate = true; }
+  dress(L) { const h = OUTFITS[L.out]?.haut, m = this.smat; if (typeof h === 'string') { m.map = null; m.color.set(h).multiplyScalar(.62); } else { m.map = camo(h ?? L.camo); m.color.set('#646464'); } m.needsUpdate = true; }      // manches de la tenue portée
   show(a, on) { for (const o of [a.u, a.f, a.m]) o.visible = on; }
 }
