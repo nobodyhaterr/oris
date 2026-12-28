@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agenda</title>
+<meta name="description" content="Agenda personnel, avec rappels.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#09090a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Agenda">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <span class="brand__mark" aria-hidden="true"></span>
+    <span class="brand__name">Agenda</span>
+  </div>
+  <div class="bar__actions">
+    <button id="notif-btn" class="btn btn--ghost" type="button">Activer les rappels</button>
+    <button id="add-btn" class="btn" type="button">Nouvel événement</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <nav class="tabs" role="tablist" aria-label="Modules">
+    <button class="tab" role="tab" data-view="agenda" aria-selected="true">Agenda</button>
+    <button class="tab" role="tab" data-view="tasks" aria-selected="false">Tâches</button>
+    <button class="tab" role="tab" data-view="habits" aria-selected="false">Habitudes</button>
+    <button class="tab" role="tab" data-view="expenses" aria-selected="false">Dépenses</button>
+    <button class="tab" role="tab" data-view="notes" aria-selected="false">Notes</button>
+    <button class="tab" role="tab" data-view="focus" aria-selected="false">Focus</button>
+  </nav>
+
+  <div id="view-agenda" class="view is-on">
+  <section class="intro">
+    <p class="kicker" id="week-label">Cette semaine</p>
+    <h1 class="h1">Ta semaine,<br>à l'endroit.</h1>
+    <div class="nav-row">
+      <button id="prev-btn" class="btn btn--ghost" type="button" aria-label="Semaine précédente">←</button>
+      <button id="today-btn" class="btn btn--ghost" type="button">Aujourd'hui</button>
+      <button id="next-btn" class="btn btn--ghost" type="button" aria-label="Semaine suivante">→</button>
+    </div>
+  </section>
+
+  <section class="week" id="week" aria-live="polite"></section>
+
+  <section class="upcoming">
+    <p class="kicker">Prochains rappels</p>
+    <ul id="upcoming-list" class="list"></ul>
+  </section>
+  </div>
+
+  <div id="view-tasks" class="view">
+    <section class="intro">
+      <p class="kicker">Tâches</p>
+      <h1 class="h1">Une chose<br>après l'autre.</h1>
+    </section>
+    <form id="task-form" class="inline-form">
+      <input name="text" placeholder="Ajouter une tâche…" required maxlength="120" autocomplete="off">
+      <select name="prio" aria-label="Priorité">
+        <option value="0">Normale</option>
+        <option value="1">Haute</option>
+      </select>
+      <button class="btn" type="submit">Ajouter</button>
+    </form>
+    <ul id="task-list" class="list"></ul>
+    <p class="meta" id="task-meta"></p>
+  </div>
+
+  <div id="view-habits" class="view">
+    <section class="intro">
+      <p class="kicker">Habitudes</p>
+      <h1 class="h1">Chaque jour<br>compte.</h1>
+    </section>
+    <form id="habit-form" class="inline-form">
+      <input name="name" placeholder="Nouvelle habitude…" required maxlength="60" autocomplete="off">
+      <button class="btn" type="submit">Ajouter</button>
+    </form>
+    <div id="habit-grid" class="habits"></div>
+  </div>
+
+  <div id="view-expenses" class="view">
+    <section class="intro">
+      <p class="kicker">Dépenses</p>
+      <h1 class="h1">Où part<br>l'argent.</h1>
+      <p class="sub" id="exp-total"></p>
+    </section>
+    <form id="expense-form" class="inline-form">
+      <input name="label" placeholder="Quoi ?" required maxlength="60" autocomplete="off">
+      <input name="amount" type="number" step="0.01" min="0" placeholder="€" required inputmode="decimal">
+      <select name="cat" aria-label="Catégorie">
+        <option>Courses</option><option>Sorties</option><option>Transport</option><option>Abonnements</option><option>Autre</option>
+      </select>
+      <button class="btn" type="submit">Ajouter</button>
+    </form>
+    <div id="exp-cats" class="cats"></div>
+    <ul id="exp-list" class="list"></ul>
+  </div>
+
+  <div id="view-notes" class="view">
+    <section class="intro">
+      <p class="kicker">Notes</p>
+      <h1 class="h1">Garde l'idée<br>avant qu'elle parte.</h1>
+    </section>
+    <textarea id="note-text" class="note-area" placeholder="Écris ici. Sauvegarde automatique." maxlength="5000"></textarea>
+    <p class="meta" id="note-meta"></p>
+    <section class="shopping">
+      <p class="kicker">Liste de courses</p>
+      <form id="shop-form" class="inline-form">
+        <input name="item" placeholder="Ajouter un article…" required maxlength="60" autocomplete="off">
+        <button class="btn" type="submit">Ajouter</button>
+      </form>
+      <ul id="shop-list" class="list"></ul>
+    </section>
+  </div>
+
+  <div id="view-focus" class="view">
+    <section class="intro">
+      <p class="kicker">Focus</p>
+      <h1 class="h1">25 minutes.<br>Pas une de plus.</h1>
+    </section>
+    <div class="timer">
+      <div id="timer-display" class="timer__time">25:00</div>
+      <div class="timer__row">
+        <button id="timer-toggle" class="btn" type="button">Démarrer</button>
+        <button id="timer-reset" class="btn btn--ghost" type="button">Reset</button>
+      </div>
+      <p class="meta" id="timer-count">Sessions terminées aujourd'hui : 0</p>
+    </div>
+  </div>
+</main>
+<script src="modules.js" defer></script>
+
+<dialog id="dialog" class="dialog">
+  <form id="event-form" method="dialog" class="form">
+    <h2 class="h2" id="dialog-title">Nouvel événement</h2>
+    <label class="field">
+      <span>Titre</span>
+      <input name="title" required maxlength="80" autocomplete="off">
+    </label>
+    <div class="row">
+      <label class="field">
+        <span>Date</span>
+        <input name="date" type="date" required>
+      </label>
+      <label class="field">
+        <span>Heure</span>
+        <input name="time" type="time" required>
+      </label>
+    </div>
+    <label class="field">
+      <span>Répéter</span>
+      <select name="repeat">
+        <option value="none">Jamais</option>
+        <option value="daily">Chaque jour</option>
+        <option value="weekdays">Du lundi au vendredi</option>
+        <option value="weekly">Chaque semaine (même jour)</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Rappel</span>
+      <select name="remind">
+        <option value="-1">Aucun</option>
+        <option value="0">Au moment</option>
+        <option value="5">5 min avant</option>
+        <option value="15">15 min avant</option>
+        <option value="60">1 h avant</option>
+        <option value="1440">1 jour avant</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Couleur</span>
+      <div class="swatches" role="radiogroup">
+        <label><input type="radio" name="color" value="ember" checked><i style="--c:#ff6a3d"></i></label>
+        <label><input type="radio" name="color" value="ink"><i style="--c:#f5f5f7"></i></label>
+        <label><input type="radio" name="color" value="grey"><i style="--c:#6e6e73"></i></label>
+        <label><input type="radio" name="color" value="sand"><i style="--c:#d8c3a5"></i></label>
+      </div>
+    </label>
+    <div class="form__actions">
+      <button type="button" id="delete-btn" class="btn btn--ghost btn--danger" hidden>Supprimer</button>
+      <span class="spacer"></span>
+      <button type="button" id="cancel-btn" class="btn btn--ghost">Annuler</button>
+      <button type="submit" class="btn">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js" defer></script>
+</body>
+</html>
