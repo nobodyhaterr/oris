@@ -162,6 +162,8 @@ button, input, select { font: inherit; color: inherit; }
   * { transition: none !important; }
 }
 
+.import-btn { cursor: pointer; }
+
 /* ---------- onglets & modules ---------- */
 .tabs { display: flex; gap: .375rem; overflow-x: auto; scrollbar-width: none; margin-bottom: 2rem; padding-bottom: .25rem; }
 .tabs::-webkit-scrollbar { display: none; }

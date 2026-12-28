@@ -173,6 +173,76 @@
   });
   $("#add-btn").addEventListener("click", () => openDialog(null));
 
+  /* ---------- import .ics (export calendrier) ---------- */
+  // Lit les VEVENT : titre, début, heure, et récurrence simple (quotidien, semaine, lun-ven, hebdo).
+  // Les dates en UTC (Z) sont converties en heure locale. Les doublons sont ignorés à chaque import.
+  function parseICS(text) {
+    const lines = text.replace(/\r/g, "").replace(/\n[ \t]/g, "").split("\n");
+    const out = [];
+    let cur = null;
+    for (const line of lines) {
+      if (line === "BEGIN:VEVENT") { cur = {}; continue; }
+      if (line === "END:VEVENT") { if (cur) out.push(cur); cur = null; continue; }
+      if (!cur) continue;
+      const idx = line.indexOf(":");
+      if (idx < 0) continue;
+      const head = line.slice(0, idx);
+      const val = line.slice(idx + 1);
+      const name = head.split(";")[0].toUpperCase();
+      if (name === "SUMMARY") cur.summary = val.replace(/\\,/g, ",").replace(/\\;/g, ";").replace(/\\n/gi, " ");
+      else if (name === "UID") cur.uid = val;
+      else if (name === "DTSTART") cur.start = val;
+      else if (name === "RRULE") cur.rrule = val;
+    }
+    const toLocal = (v) => {
+      const m = v.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z?))?$/);
+      if (!m) return null;
+      const [, y, mo, d, hh = "00", mi = "00", , z] = m;
+      const date = z
+        ? new Date(Date.UTC(+y, +mo - 1, +d, +hh, +mi))
+        : new Date(+y, +mo - 1, +d, +hh, +mi);
+      return date;
+    };
+    const res = [];
+    for (const ev of out) {
+      if (!ev.start) continue;
+      const when = toLocal(ev.start);
+      if (!when) continue;
+      const pad = (n) => String(n).padStart(2, "0");
+      const date = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`;
+      const time = `${pad(when.getHours())}:${pad(when.getMinutes())}`;
+      let repeat = "none";
+      const r = ev.rrule || "";
+      if (/FREQ=DAILY/.test(r)) repeat = "daily";
+      else if (/FREQ=WEEKLY/.test(r)) {
+        const byday = (r.match(/BYDAY=([A-Z,]+)/) || [])[1] || "";
+        const days = byday.split(",");
+        const isWeekdays = ["MO", "TU", "WE", "TH", "FR"].every((d) => days.includes(d)) && days.length === 5;
+        repeat = isWeekdays ? "weekdays" : "weekly";
+      }
+      res.push({
+        id: "ics:" + (ev.uid || ev.summary || "") + ":" + ev.start,
+        title: (ev.summary || "Sans titre").slice(0, 80),
+        date, time, repeat, remind: "15", color: "grey",
+      });
+    }
+    return res;
+  }
+
+  $("#ics-input").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const text = await file.text();
+    const imported = parseICS(text);
+    const known = new Set(events.map((x) => x.id));
+    const fresh = imported.filter((x) => !known.has(x.id));
+    events = [...events, ...fresh];
+    persist();
+    render();
+    alert(`${fresh.length} événement(s) importé(s)` + (imported.length - fresh.length ? `, ${imported.length - fresh.length} déjà présent(s)` : "") + ".");
+    e.target.value = "";
+  });
+
   /* ---------- navigation ---------- */
   $("#prev-btn").addEventListener("click", () => { anchor = addDays(anchor, -7); render(); });
   $("#next-btn").addEventListener("click", () => { anchor = addDays(anchor, 7); render(); });
