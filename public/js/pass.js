@@ -81,7 +81,7 @@ export class Progress {
   levels() { const n = this.lv.n, out = []; while (this.p.lv < n) { const t = this.tier(++this.p.lv); this.p.box[t.box]++; if (this.p.lv > 1) this.p.coins += t.coins; t.items.forEach(i => this.give(i)); out.push(t); } if (out.length) this.a.save(); return out; }
   // Début de manche : compteur des gains.
   begin(room) { const p = this.p; this.run = { at: performance.now(), xp0: p.xp, rp0: p.rp, coins0: p.coins, parts: new Map(), ups: [], k: [.8, 1, 1.2][room?.diff ?? 1] || 1, br: room?.mode === 'br', done: false }; }
-  gain(why, n) { const r = this.run; if (!r || r.done || !n) return; n = Math.round(n * r.k); this.p.xp += n; const q = r.parts.get(why) || [0, 0]; q[0]++; q[1] += n; r.parts.set(why, q); r.ups.push(...this.levels()); if (!this.sv) this.sv = setTimeout(() => { this.sv = 0; this.a.save(); }, 1500); }
+  gain(why, n) { const r = this.run; if (!r || r.done || !n || !r.br) return; n = Math.round(n * r.k); this.p.xp += n; const q = r.parts.get(why) || [0, 0]; q[0]++; q[1] += n; r.parts.set(why, q); r.ups.push(...this.levels()); if (!this.sv) this.sv = setTimeout(() => { this.sv = 0; this.a.save(); }, 1500); }
   kill(m, multi) { this.gain('Éliminations', this.run?.br ? 150 : 100); if (m.h) this.gain('Tirs à la tête', 50); if (multi > 1) this.gain('Éliminations multiples', 50 * Math.min(4, multi - 1)); if (m.st >= 5 && m.st % 5 === 0) this.gain('Séries', 100); }
   // Fin de manche. win, place, n (nombre de joueurs), k (éliminations), tie
   end({ win, tie, place, n, k }) {
