@@ -143,7 +143,9 @@ async def play(sock, port):
                 mode = m.get("mode") if m.get("mode") in MODES else "tdm"
                 name, diff = clean(m.get("name", ""), 28) or f"Partie de {p.name}", int(num(m.get("diff"), 0, 2))
                 if mode == "br":
-                    r = Royale(name, "ile", mode, int(num(m.get("bots"), 0, 60)), diff, 0, {2: 2, 4: 4}.get(m.get("squad"), 1))
+                    # Battle Royale : 60 bots de niveau régulier, sauf pour le panneau admin.
+                    bots, diff = (int(num(m.get("bots"), 0, 60)), diff) if p.adm else (60, 1)
+                    r = Royale(name, "ile", mode, bots, diff, 0, {2: 2, 4: 4}.get(m.get("squad"), 1))
                 else:
                     r = Room(name, m.get("map") if m.get("map") in OPEN else "qasr", mode, int(num(m.get("bots"), 0, 15)), diff, num(m.get("minutes"), 3, 30, 10), size=int(num(m.get("size"), 0, 3)))
                 ROOMS[r.id] = r
