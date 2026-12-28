@@ -87,7 +87,7 @@ export class Progress {
   end({ win, tie, place, n, k }) {
     const r = this.run, p = this.p; if (!r || r.done) return null; const played = (performance.now() - r.at) / 1000 > 45 || k > 0; let c = 0, rp = 0;
     if (played) {
-      if (r.br) { this.gain('Partie terminée', 200); if (place === 1) this.gain('Dernier debout', 1500); else if (place && place <= 3) this.gain('Podium', 900); else if (place && place <= 10) this.gain('Dix derniers', 500); else if (place && place <= 25) this.gain('Vingt-cinq derniers', 250); c = place === 1 ? 250 : place && place <= 3 ? 120 : place && place <= 10 ? 60 : 20; rp = (place === 1 ? 20 : place && place <= 3 ? 28 : place && place <= 10 ? 14 : place && place <= 25 ? -4 : -12) + Math.min(15, k * 3); }
+      if (r.br) { this.gain('Partie terminée', 200); if (place === 1) this.gain('Dernier debout', 1500); else if (place && place <= 3) this.gain('Podium', 900); else if (place && place <= 10) this.gain('Dix derniers', 500); else if (place && place <= 25) this.gain('Vingt-cinq derniers', 250); c = place === 1 ? 250 : place && place <= 3 ? 120 : place && place <= 10 ? 60 : 20; rp = (place === 1 ? 20 : place && place <= 3 ? 12 : place && place <= 10 ? 14 : place && place <= 25 ? -25 : -30) + Math.min(15, k * 3); }
       else { this.gain('Partie terminée', 300); if (win) this.gain('Victoire', 500); const pod = place && place <= 3; c = win ? 100 : tie ? 50 : pod ? 50 : 25; rp = (win ? 24 : tie ? 6 : pod ? 8 : -16) + Math.min(10, Math.max(0, k - 4)); }
       if (rp < 0 && p.rp < STEP * 2) rp = Math.ceil(rp / 2); if (rp > 0) rp = Math.round(rp * r.k); c = Math.round(c * r.k); p.games++; if (win || place === 1) p.wins++;
     }
