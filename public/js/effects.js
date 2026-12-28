@@ -117,7 +117,7 @@ export class Effects {
         float rf = texture2D(roof, (p.xz - R.xy + R.zw) / (R.zw * 2.)).r; vA = p.y < rf ? 0. : 1.; vec4 q = viewMatrix * vec4(p, 1.); ${ice ? 'vA *= smoothstep(1.12, .9, length((p.xz - ice.xy) / ice.zw));' : ''} vA *= smoothstep(B * .5, B * .3, length(q.xyz)) * smoothstep(.3, 1.4, -q.z); gl_Position = projectionMatrix * q; if (vA <= 0.) gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = ${k === 'arctic' ? '(.022 + e.x * .03)' : '.014'} * h * projectionMatrix[1][1] / max(.2, -q.z); }`,
       fragmentShader: `varying float vA; void main(){ ${rain ? 'gl_FragColor = vec4(.62, .74, .88, vA * .24);' : `float d = length(gl_PointCoord - .5); gl_FragColor = vec4(${k === 'arctic' ? '1., 1., 1.' : '1., .9, .7'}, vA * smoothstep(.5, .15, d) * ${k === 'arctic' ? '.85' : '.4'});`} }`,
     });
-    this.wm = rain ? new THREE.LineSegments(g, m) : new THREE.Points(g, m); this.wm.frustumCulled = false; this.wm.renderOrder = 7; this.scene.add(this.wm); if (this.world.map.lava) this.volcano(this.world.map.lava, opt);
+    this.wm = rain ? new THREE.LineSegments(g, m) : new THREE.Points(g, m); this.wm.frustumCulled = false; this.wm.renderOrder = 7; this.scene.add(this.wm); if (this.world.map.lava?.r > 0) this.volcano(this.world.map.lava, opt);
   }
   // Volcan : panache de fumée au-dessus du cratère et braises le long des coulées, entièrement animés par la carte graphique.
   volcano(l, opt) {
@@ -129,7 +129,7 @@ export class Effects {
   }
 
   update(dt, t, cam, h) {
-    if (this.plume) { this.vu.fogD.value = this.scene.fog.density; const i = this.world.map.ice; this.wm.visible = Math.hypot((cam.position.x - i[0]) / i[2], (cam.position.z - i[1]) / i[3]) < 1.5; }
+    if (this.plume) { this.vu.fogD.value = this.scene.fog.density; const i = this.world.map.ice; if (i) this.wm.visible = Math.hypot((cam.position.x - i[0]) / i[2], (cam.position.z - i[1]) / i[3]) < 1.5; }
     this.wu.t.value = t; this.wu.c.value.copy(cam.position); this.wu.h.value = this.puff.m.uniforms.h.value = this.spark.m.uniforms.h.value = h * .5;
     for (const s of this.smokes) { s.t -= dt; s.e += dt; s.a = (s.a || 0) + dt * (s.e < 2.2 ? 34 : 11); while (s.a > 1 && s.t > 1.5) { s.a--; const R = Math.min(2.9, .5 + s.e * 1.3), a = rand(0, 6.28), r = Math.sqrt(Math.random()) * R, g = rand(.62, .78) * this.shade; this.puff.add(s.p.x + Math.cos(a) * r, s.p.y + rand(.1, 2.6) * Math.min(1, .3 + s.e * .4), s.p.z + Math.sin(a) * r, rand(-.16, .16), rand(.02, .22), rand(-.16, .16), rand(3, 4.6), 1.2, rand(2.6, 3.8), g, g, g * 1.02, .82, 0, .4); } }
     this.smokes = this.smokes.filter(s => s.t > 0); this.cam = cam; this.fin.update(dt, cam);

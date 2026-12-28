@@ -63,9 +63,9 @@ class Sites:
         d = self.data
         self.down, self.hurt_by = {}, {}                     # constructions tombées, bombes déjà encaissées
         self.fall_l = []                                     # effondrements en attente : (moment, numéro, auteur)
-        self.rail = Rail(d["rail"])
-        s = random.randrange(len(self.rail.stops))
-        self.leg = [self.rail.stops[s], self.rail.stops[s], 0, t]
+        self.rail = Rail(d["rail"]) if d.get("rail") else None            # pas de rails : pas de train
+        s = random.randrange(len(self.rail.stops)) if self.rail else 0
+        self.leg = [self.rail.stops[s], self.rail.stops[s], 0, t] if self.rail else None
         self.go_at, self.way = t + 4, random.choice((-1, 1))
         self.struck_at = {}
         self.posts = [{"p": w[:3], "n": w[3], "own": None, "till": 0, "k": 0, "who": None, "ping": 0} for w in d["watch"]]
@@ -96,6 +96,8 @@ class Sites:
         return lo + self.rail.half, hi - self.rail.half
 
     def tick_train(self, t):
+        if not self.rail:
+            return
         R, s = self.rail, self.train_s(t)
         if t >= self.go_at:
             lo, hi = self.limits(s)
@@ -148,7 +150,7 @@ class Sites:
         except (TypeError, ValueError, IndexError):
             return None
         R = self.rail
-        if not (0 <= i < R.n and abs(a) < R.long / 2 + 1.2 and abs(b) < R.wide / 2 + 1 and R.y - 1 < y < R.y + 9):
+        if not R or not (0 <= i < R.n and abs(a) < R.long / 2 + 1.2 and abs(b) < R.wide / 2 + 1 and R.y - 1 < y < R.y + 9):
             return None
         return self.place((i, a, b), t), (i, a, b)
 
@@ -158,7 +160,7 @@ class Sites:
 
     def by_train(self, x, z, y):
         """Vrai près du train : les sauts de position y sont permis."""
-        if not RAIL - 7 < y < RAIL + 9:
+        if not self.rail or not RAIL - 7 < y < RAIL + 9:
             return False
         cx, cz = self.rail.at(self.train_s(self.t_now))
         return math.hypot(x - cx, z - cz) < self.rail.half + 7
@@ -231,7 +233,7 @@ class Sites:
         for j, q in enumerate(works):                        # ce qui s'y accrochait tombe aussi
             if i in q["ties"] and j not in self.down:
                 self.fall_l.append((t + .5, j, by))
-        for q0, q1, j in self.rail.gaps:                     # train : freinage d'urgence avant le trou
+        for q0, q1, j in (self.rail.gaps if self.rail else ()):      # train : freinage d'urgence avant le trou
             if j == i:
                 s = self.train_s(t)
                 v = (s - self.train_s(t - .1)) * 10

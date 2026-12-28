@@ -75,7 +75,7 @@ def invite(p, name):
         if p.party and q in p.party.members:
             continue
         p.invited.add(q.id)
-        q.send({"t": "inv", "id": p.id, "n": p.name})
+        q.send({"t": "pinv", "id": p.id, "n": p.name})
         sent += 1
     return f"Invitation envoyée à {found[0].name}" if sent else f"{found[0].name} est déjà dans ton groupe."
 

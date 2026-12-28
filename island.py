@@ -1,7 +1,7 @@
-"""L'Île : la grande map du Battle Royale, d'après le croquis de l'auteur du jeu. 480 x 290 m, côte irrégulière, avec relief.
+"""L'Île : la grande map du Battle Royale. 500 x 500 m, carrée mais aux côtes découpées, beaucoup de relief.
 
-Nord : volcan et champ de lave. Nord-ouest : glace. Ouest : désert et dunes, puis le lac (bateau pirate, port).
-Centre : Tour ORIS. Sud-ouest : grande ville. Sud-est : bourg et plages. Nord-est : grande forêt.
+Centre : Tour ORIS et place VOLTAR, grande ville au sud. Nord-est : le lac, puis les monts. Nord-ouest : le village.
+Ouest : collines. Sud-est : dunes. Partout : forêts, maisons isolées, tours de guet ; des plages tout autour.
 Mêmes repères que maps.py : x vers l'est, z vers le sud, y vers le haut, l'eau est à WATER.
 `python3 island.py` calcule la map et l'écrit dans ile.json, que le serveur charge directement.
 """
@@ -10,60 +10,48 @@ import math
 import os
 
 from maps import E, Q, W, Map
-from ouvrages import FOGS, bridges, cave, towers, train, tunnels, work
+from ouvrages import light_house, look_out, work
 
-HX, HZ, STEP = 250, 155, 2.5
+HX, HZ, STEP = 250, 250, 2.5
 WATER, WADE = -.6, -1.85              # surface de l'eau, fond praticable (au-delà on nage)
-VOLC, CRATER, LAVA = (46, -88), 12, 22.6
 TOWER = (-7, -13)
 F = 3.5                               # hauteur d'un étage en ville
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ile.json")
-
-# contours relevés sur le croquis (points de l'image)
-COAST = [(395, 135), (470, 146), (540, 152), (585, 125), (630, 97), (710, 104), (742, 138), (795, 141), (845, 108), (900, 116), (945, 160), (953, 205), (938, 250), (915, 292), (884, 326), (888, 356), (925, 385), (962, 408),
-         (987, 450), (998, 500), (978, 548), (905, 596), (790, 597), (700, 586), (640, 578), (560, 574), (470, 570), (385, 566), (290, 550), (215, 524), (172, 490), (167, 420), (162, 365), (188, 300), (194, 245), (248, 193), (310, 152)]
-LAKE = [(272, 360), (300, 326), (340, 292), (400, 270), (443, 258), (461, 270), (461, 378), (425, 380), (404, 392), (372, 402), (320, 392), (290, 377)]
+SIDE, ROUND = 214, 3.4                # demi-côté de l'île et arrondi des coins (carré parfait à l'infini)
+MOUNT, DUNES, WEST = (168, -168), (150, 150), (-188, 8)
+VILLAGE = (-55, -138)                 # décalage du village (bâti autour de x -95, z -2)
 
 
-def curve(pts, n=2):
-    """Points du croquis en mètres, angles arrondis."""
-    q = [((x - 580) * .58, (y - 346) * .58) for x, y in pts]
-    for _ in range(n):
-        q = [r for (ax, az), (bx, bz) in zip(q, q[1:] + q[:1]) for r in ((ax * .75 + bx * .25, az * .75 + bz * .25), (ax * .25 + bx * .75, az * .25 + bz * .75))]
-    return q
+def lake_poly():
+    """Lac au nord-est du centre : rives arrondies, deux anses."""
+    pts = []
+    for i in range(28):
+        a = i / 28 * 2 * math.pi
+        r = 37 + 7 * math.sin(3 * a + .8) + 4 * math.sin(5 * a + 2.1) + 3 * math.cos(2 * a)
+        pts.append((88 + math.cos(a) * r * 1.22, -94 + math.sin(a) * r * .92))
+    return pts
 
 
-COAST, LAKE = curve(COAST), curve(LAKE)
-
-# plateformes à plat : x0, z0, x1, z1, niveau, largeur du raccord
+LAKE = lake_poly()
 PADS = [
     (-140, 36, 28, 128, 0, 9),        # grande ville
     (-36, -42, 22, 36, 0, 9),         # place de la Tour ORIS
-    (-70, -39, -41, 15, .3, 2.4),     # port
-    (-208, 54, -156, 90, .4, 8),      # village du désert
-    (-216, -64, -176, -24, .8, 8),    # pyramide
-    (-156, -104, -108, -72, 1.2, 8),  # base polaire
-    (108, 26, 192, 78, .3, 9),        # bourg
-    (100, 84, 192, 124, .2, 8),       # bourg, sud
-    (34, -22, 92, 32, .2, 9),         # ferme
+    (-189, -166, -110, -114, 2.2, 10),  # village
 ]
 # routes : points, largeur, genre (a : asphalte, d : terre)
 ROADS = [
-    ([(-13, 22), (-13, 40)], 8, "a"), ([(20, -8), (30, 12), (50, 34), (84, 46), (112, 52), (190, 52)], 7, "a"), ([(26, 66), (52, 70), (84, 62), (112, 52)], 7, "a"),
-    ([(122, 52), (122, 90)], 6, "a"), ([(147, 52), (147, 122)], 6, "a"), ([(-34, -12), (-44, -12)], 6, "a"), ([(-46, 13), (-54, 26), (-56, 40)], 6, "a"),
-    ([(-138, 66), (-158, 72), (-206, 72)], 6, "d"), ([(-172, 54), (-186, 26), (-194, -20)], 5, "d"), ([(-30, -34), (-58, -58), (-96, -66), (-114, -80)], 5, "d"),
-    ([(96, 46), (110, 20), (114, -6), (136, -32), (158, -60), (166, -78)], 5, "d"), ([(22, -24), (34, -38)], 4, "d"), ([(58, 32), (50, 56), (56, 92), (46, 116)], 4, "d"),
+    ([(-13, 22), (-13, 40)], 8, "a"),
+    ([(22, -10), (48, -18), (70, -34), (96, -44), (126, -40), (150, -24), (176, -6)], 7, "a"),
+    ([(-20, -42), (-34, -70), (-62, -96), (-96, -118), (-112, -132)], 6, "a"),
+    ([(28, 82), (58, 92), (92, 108), (122, 128), (140, 146)], 5, "d"),
+    ([(-140, 82), (-162, 70), (-182, 46), (-190, 20)], 5, "d"),
+    ([(-150, -114), (-170, -80), (-186, -40), (-190, -4)], 4, "d"),
+    ([(126, -40), (138, -78), (130, -118)], 4, "d"),
 ]
-# coulées de lave : points, largeur
-FLOWS = [
-    ([(35, -90), (12, -96), (-16, -88), (-44, -96), (-68, -92), (-86, -104), (-92, -126)], 5), ([(50, -99), (58, -116), (52, -134), (58, -150)], 4.6),
-    ([(57, -82), (72, -72), (86, -76), (100, -66)], 4),
-]
-FIELD = [(8, -92), (-40, -92), (-88, -98)]       # axe du champ de lave
 STREETS = (-99, -56, -13)
 AVENUES = [([(x, 38), (x, 126)], 8, "a") for x in STREETS] + [([(-138, z), (26, z)], 8, "a") for z in (66, 98)]
-PAVED = [(-139, 37, 27, 127), (-34, -40, 20, 24), (-69.8, -38.6, -41.4, 14.6), (102, 88, 141, 121)]
-ICE = (-134, -90, 50, 36)             # centre et rayons de la zone glacée
+PAVED = [(-139, 37, 27, 127), (-34, -40, 20, 24)]
+FOGS = [[160, 4, 52, 66, .03], [-24, -176, 58, 34, .024], [-176, 168, 34, 30, .022]]      # sous-bois brumeux : centre, rayons, densité
 
 
 def _hash(ix, iz, s):
@@ -123,8 +111,10 @@ def inner(x, z, poly):
 
 
 def coast(x, z):
-    """Distance à la mer, criques et caps compris."""
-    return inner(x, z, COAST) + (fbm(x * .022, z * .022, 5) - .5) * 26 + (noise(x * .1, z * .1, 6) - .5) * 4
+    """Distance au rivage, positive à terre : carré aux coins arrondis, criques et caps."""
+    ax, az = abs(x) / SIDE, abs(z) / SIDE
+    r = (ax ** ROUND + az ** ROUND) ** (1 / ROUND)
+    return (1 - r) * SIDE + (fbm(x * .009, z * .009, 5) - .5) * 44 + (fbm(x * .03, z * .03, 6) - .5) * 9
 
 
 def pad_far(x, z, p):
@@ -132,12 +122,8 @@ def pad_far(x, z, p):
 
 
 def shore(x, z):
-    """1 à l'intérieur des terres, 0 en pleine mer. Les plateformes restent au sec."""
-    s = smooth(-3, 13, coast(x, z))
-    n = (fbm(x * .035, z * .035, 91) - .32) * 34                # largeur de rive variable devant les plateformes
-    for p in PADS:
-        s = max(s, smooth(9, 3, pad_far(x, z, p) - max(0, n)))
-    return s
+    """1 à l'intérieur des terres, 0 en pleine mer."""
+    return smooth(-4, 7, coast(x, z))
 
 
 def lake(x, z):
@@ -145,66 +131,71 @@ def lake(x, z):
     return 1 - (inner(x, z, LAKE) + (noise(x * .07, z * .07, 8) - .5) * 5) / 20
 
 
+def ridged(x, z, s, o=4):
+    return (1 - abs(2 * fbm(x, z, s, o) - 1)) ** 1.7
+
+
 def zone(x, z):
-    """Part de chaque climat : glace, désert, volcan (0 à 1) ; le reste est tempéré."""
-    w = (fbm(x * .035, z * .035, 21) - .5) * 26
-    ice = smooth(1.18, .86, math.hypot((x - ICE[0]) / ICE[2], (z - ICE[1]) / ICE[3]) + w * .012)
-    sand = smooth(-146, -164, x + w * .9) * (1 - ice)
-    if x > 40:                                                  # plages du sud-est
-        sand = max(sand, smooth(24, 10, coast(x, z) + w * .3) * smooth(60, 96, x) * smooth(4, 26, z))
-    ash = max(smooth(68, 54, math.hypot(x - VOLC[0], z - VOLC[1]) + w * .5), smooth(32, 20, seg(x, z, FIELD) + w * .5)) * (1 - ice)
-    return ice, sand, ash
+    """Part de chaque sol : glace, sable, cendre (0 à 1). Ici : plages et dunes, ni glace ni cendre."""
+    w = (fbm(x * .03, z * .03, 21) - .5) * 30
+    beach = smooth(30, 14, coast(x, z) + w * .25)
+    dunes = smooth(95, 62, math.hypot(x - DUNES[0], z - DUNES[1]) + w)
+    return 0, max(beach, dunes), 0
 
 
 def raw(x, z):
-    ice, sand, ash = zone(x, z)
-    soft = (1 - sand) * (1 - ash)                               # collines douces et petites bosses de la campagne
-    h = ((fbm(x * .017, z * .017, 3) - .40) * 13 + (fbm(x * .055, z * .055, 9) - .5) * 2.6) * soft
-    h = max(h, h * .35)
-    if x > 90 and z < 0:                                        # la grande forêt pousse sur des collines
-        h += smooth(100, 140, x) * smooth(-10, -40, z) * fbm(x * .028, z * .028, 71) ** 1.6 * 12
-    h += ice * (fbm(x * .03, z * .03, 13) ** 2 * 13 - .6)
-    u = x * .82 + z * .34 + fbm(x * .02, z * .02, 41) * 26      # crêtes de dunes, vent dominant
-    k = (u / 27) % 1
-    h += sand * smooth(-130, -160, x) * ((k / .72 if k < .72 else (1 - k) / .28) ** 1.35 * 7.4 * (.35 + fbm(x * .018, z * .018, 43)) - .4)
-    f = seg(x, z, FIELD)                                        # champ de lave : crêtes noires
-    h += smooth(28, 10, f) * (1 - ice) * (1.2 + 9 * abs(fbm(x * .045, z * .045, 55) - .5) + 5 * smooth(.5, .8, fbm(x * .03, z * .03, 57)))
-    r = math.hypot(x - VOLC[0], z - VOLC[1])
-    a = math.atan2(z - VOLC[1], x - VOLC[0])
-    g = (noise(math.cos(a) * 4 + 20, math.sin(a) * 4 + 20 + r * .02, 51) - .5) * 7 * smooth(CRATER, 24, r) * smooth(60, 42, r)
-    cone = 28 - (28 - 20.4) * smooth(CRATER + 1, CRATER - 3, r) if r < CRATER + 1 else 28 * max(0, 1 - (r - CRATER - 1) / 46) ** 1.42
-    return h * (1 - smooth(62, 46, r)) + max(0, cone + g * smooth(0, 5, cone)) + smooth(68, 52, r) * (fbm(x * .06, z * .06, 53) - .4) * 2.2
+    """Relief : collines partout, vagues, monts au nord-est, collines hautes à l'ouest, dunes au sud-est."""
+    _, sand, _ = zone(x, z)
+    dn = smooth(95, 62, math.hypot(x - DUNES[0], z - DUNES[1]) + (fbm(x * .03, z * .03, 21) - .5) * 30)
+    h = 3 + (fbm(x * .0105, z * .0105, 3) - .42) * 26 + (fbm(x * .034, z * .034, 9) - .5) * 6 + ridged(x * .019, z * .019, 17) ** 1.4 * 7
+    m = smooth(118, 34, math.hypot(x - MOUNT[0], z - MOUNT[1]))                                 # les monts
+    h += m * (16 + 36 * ridged(x * .017, z * .017, 31) + 10 * fbm(x * .05, z * .05, 33))
+    wv = smooth(84, 18, abs(x - WEST[0])) * smooth(150, 90, abs(z - WEST[1]))                   # collines de l'ouest
+    h += wv * (9 + 20 * ridged(x * .021, z * .021, 41))
+    u = x * .8 + z * .38 + fbm(x * .02, z * .02, 43) * 26                                       # dunes : crêtes poussées par le vent
+    k = (u / 24) % 1
+    h = h * (1 - dn * .8) + dn * (2.2 + ((k / .7 if k < .7 else (1 - k) / .3) ** 1.35 * 8.5 * (.4 + fbm(x * .018, z * .018, 45))))
+    return max(.4, h) if h > 0 else .4 + h * .1
+
+
+def calm(x, z):
+    """Relief qui se calme en approchant des zones bâties."""
+    h = raw(x, z)
+    for p in PADS:
+        d = pad_far(x, z, p)
+        if d < 75:
+            h = p[4] + (h - p[4]) * (1 - .85 * (1 - smooth(p[5], 75, d)))
+    d = -inner(x, z, LAKE)                                      # cuvette du lac : berges en pente douce
+    if d < 60:
+        h = 1.6 + (h - 1.6) * smooth(4, 60, d) ** 1.3
+    return h
 
 
 def height(x, z):
-    h = raw(x, z)
+    h = calm(x, z)
     for p in PADS:
         d = pad_far(x, z, p)
         if d < p[5]:
             h += (p[4] - h) * (1 - smooth(0, p[5], d))
     for p, w, k in ROADS:                                       # talus adoucis le long des routes
         d = seg(x, z, p)
-        if d < w / 2 + 3 and h < 9:
-            h += (max(.05, h * .5) - h) * (1 - smooth(w / 2, w / 2 + 3, d))
-    for p, w in FLOWS:
-        d = seg(x, z, p)
-        if d < w and math.hypot(x - VOLC[0], z - VOLC[1]) > CRATER + 1:
-            h -= 1.5 * (1 - smooth(w * .35, w, d))
+        if d < w / 2 + 6:                                       # la route suit le relief, sans ses bosses
+            a = (calm(x + 5, z) + calm(x - 5, z) + calm(x, z + 5) + calm(x, z - 5)) / 4
+            h += (a - h) * (1 - smooth(w / 2, w / 2 + 6, d))
     q = lake(x, z)
-    if q < 1.12 and not (-70 < x < -40 and -40 < z < 16):
-        h += (-5.2 + 4.7 * smooth(.4, 1.0, q) - h) * smooth(1.12, .97, q)
-    for cx, cz, r in ((-202, 18, 11), (114, -14, 9)):           # oasis, mare de la clairière
-        o = math.hypot(x - cx, z - cz)
-        if o < r:
-            h += (-1.5 - h) * smooth(r, r * .45, o)
-    s = shore(x, z)
-    return h * smooth(.25, 1, s) + (-4.6) * (1 - s) ** 1.2
+    if q < 1.25:
+        h += (-5.2 + 4.7 * smooth(.4, 1.0, q) - h) * smooth(1.25, .97, q)
+    c = coast(x, z)
+    land = smooth(7, 34, c)                                     # les collines descendent vers la plage
+    h = .55 + c * .02 + (h - .55 - c * .02) * land
+    s = smooth(-4, 7, c)
+    return h * s + (-4.6) * (1 - s) ** 1.2
 
 
 # ==========================================================================
 class Island(Map):
     def __init__(self):
-        super().__init__("ile", "L'Île", "480 m de long : grande ville, volcan en feu, désert, forêt, glace et bateau pirate", HX, HZ, "island", {"m": "grass"}, 11)
+        super().__init__("ile", "L'Île", "500 m de côté : tour au centre, grande ville, lac, village, forêts, monts et dunes", HX, HZ, "island", {"m": "grass"}, 11)
         self.ox = self.oz = 0                                   # décalage du lieu en cours de construction
         self.n, self.m = int(2 * HX / STEP) + 1, int(2 * HZ / STEP) + 1
         self.hgt = [round(height(-HX + i * STEP, -HZ + j * STEP) * 100) for j in range(self.m) for i in range(self.n)]
@@ -584,142 +575,6 @@ def city(g):
         g.hit(x, z, 2.4, 2.4, .6); g.prop("planter", x, z, 0, 0, 1); g.prop("tree", x, z, .5, x, .85, seed=int(abs(x * 7 + z * 3)) % 997 + 1); g.hit(x, z, .4, .4, 4, m="wood"); g.spot(x * .8, z * .8, 0, 0)
 
 
-def port(g):
-    y = .3
-    g.free(37, -27, 66, 27)
-    for z in (-26.7, 26.7):
-        g.box(51, z, 28, .5, .8, y, m="concrete", t="#b9b6ac")
-    g.box(36.7, 0, .9, 54.4, 3.6, -3, m="concrete", t="#a5a29a")         # quai
-    for z in range(-24, 27, 8):
-        g.prop("bollard", 37.6, z, y); g.hit(37.6, z, .5, .5, .55, y, m="metal")
-    # pontons et passerelle vers le bateau
-    for z, x0 in ((-19, 24), (-3, 11.8), (17, 25)):
-        g.rect(x0, z - 1.3, 36.6, z + 1.3, .2, 0, m="wood", t="#8d7355")
-        for x in range(int(x0) + 1, 36, 4):
-            for s in (-1, 1):
-                g.box(x, z + s * 1.2, .22, .22, 5, -4.4, m="wood", t="#5d4a36", c=0)
-        g.spot(x0 + 1.6, z, .22, 0)
-    g.rect(11.8, -1.7, 14, 4.6, .2, 0, m="wood", t="#8d7355"); g.rect(-1.4, 4.4, 14, 6.8, .2, 0, m="wood", t="#8d7355")      # ponton le long du bateau
-    for x in range(0, 14, 4):
-        g.box(x, 6.7, .22, .22, 5, -4.4, m="wood", t="#5d4a36", c=0)
-    g.flight(2, 5.2, "n", 2.0, .2, 3.4, "wood", "#8d7355"); g.rect(1, .3, 3, 1.55, .2, 3.2, m="wood", t="#8d7355"); g.rect(1.1, -.45, 2.9, .3, .45, 2.5, m="wood", t="#8d7355")
-    # entrepôt
-    x0, z0, x1, z1 = 48, 9, 65, 24
-    g.building(x0, z0, x1, z1, 5.6, y=y, m="corrugated", t="#4f7a94", w=((16.5, 4.2, 0, 4),), e=((13, 1.3, 0, 2.2, "door"),), n=((56, 3.4, 0, 3.4),), s=((52, 2, 2.6, 3.8, "win"), (60, 2, 2.6, 3.8, "win")), trim="#3a4a55")
-    g.rect(x0 - .2, z0 - .2, x1 + .2, z1 + .2, .25, y + 5.6, m="corrugated", t="#4f7a94")
-    g.plate(x0 + .3, 17.4, x1 - .3, z1 - .3, y + 3, [(x0 + 5, 18.7, x0 + 6.6, 22.4)], .22, "metal", "#8a9296")
-    g.flight(x0 + 5.8, 22.4, "n", 1.5, y, y + 3, "metal", "#8a9296")
-    for x, z in ((62, 12.4), (62, 16)):
-        g.prop("shelf", x, z, y, Q); g.hit(x, z, 1, 3.6, 2.5, y, 0, "metal")
-    g.crate(51, 11, 1.2, y); g.crate(52.3, 11.2, 1, y); g.crate(56, 21, 1.1, y + 3); g.light(56, y + 4.8, 15, "#fff0d0", 16, 16)
-    g.spot(63.6, 22.6, y + 3, 1, W); g.spot(50, 22.4, y, 0); g.spot(58, 13, y, 0); g.spot(63.8, 10.4, y, 2)
-    g.house(52, -25.4, 64, -17, 2, "brick", "#c9a68c", "w", flat=True)
-    cols = ["#2f5d7c", "#9c3b2e", "#c07a2c", "#4c6b4a", "#7f8a90"]
-    for i, (x, z, r, lv, hol) in enumerate(((43, -10, 0, 0, 0), (43, -10, 0, 1, 0), (46.2, -9.6, 0, 0, 1), (52, -10.6, Q, 0, 0), (52, -10.6, Q, 1, 0), (60, -9, .06, 0, 1), (42.6, 21, Q, 0, 0), (60.6, -13, Q, 0, 0), (43.2, 9, 0, 0, 1))):
-        g.container(x, z, r, y + lv * 2.6, cols[i % 5], bool(hol))
-    g.spot(46.2, -9.6, y + .1, 1, 0); g.spot(43.2, 9, y + .1, 0); g.spot(43, -10, y + 5.22, 0); g.spot(60, -9, y + .1, 0)
-    g.prop("quaycrane", 41, 0, y); [g.hit(41 + a, b, .8, .8, 12, y, m="metal") for a in (-2.6, 2.6) for b in (-5, 5)]
-    for x, z, s in ((48, 3, 1.2), (49.4, 3.4, 1), (57, 2, 1.1), (47, -20, 1.2)):
-        g.crate(x, z, s, y)
-    for x, z in ((45, -22), (45.7, -22.5), (66 - 1.4, 1), (47.6, 25)):
-        g.barrel(x, z, y)
-    g.prop("mdl", 38.4, 6, y, 0, 1, n="lifebuoy"); g.prop("mdl", 50.6, 5.2, y, 1, 1.1, n="hand_truck"); g.prop("mdl", 58.6, -15.6, y, 2, 1.1, n="portable_generator")
-
-
-def ship(g):
-    """Bateau pirate au milieu du lac : pont, cale, cabine du capitaine et nid-de-pie."""
-    x, z = -3, -3
-    k = "#7a5638"
-    g.prop("pirate", x, z, WATER, 0)
-    deck, hold = 2.5, -.1
-    for s in (-1, 1):                                            # coque
-        g.rect(x - 11, z + s * 3.6 - .2, x + 9, z + s * 3.6 + .2, 4.2, -.9, m="wood", v=0)
-        g.box(x + 12, z + s * 2.0, 6.8, .4, 4.2, -.9, m="wood", v=0, r=s * .5)
-    g.rect(x - 11.4, z - 3.8, x - 11, z + 3.8, 6.4, -.9, m="wood", v=0)
-    g.rect(x - 11, z - 3.6, x + 9.4, z + 3.6, .3, hold - .3, m="wood", t=k)
-    g.plate(x - 11, z - 3.5, x + 9.4, z + 3.5, deck, [(x - 1.4, z + 1, x + 3.4, z + 2.6)], .25, "wood", "#9a7650")
-    g.rect(x + 9.4, z - 2.3, x + 13, z + 2.3, .25, deck - .25, m="wood", t="#9a7650")
-    g.rect(x + 13, z - .9, x + 14.8, z + .9, .25, deck - .25, m="wood", t="#9a7650")
-    g.flight(x + 3.4, z + 1.8, "w", 1.5, hold, deck, "wood", "#86643f")
-    # gaillard d'arrière : cabine dessous, barre dessus
-    qd = deck + 2.7
-    g.plate(x - 11, z - 3.5, x - 5.6, z + 3.5, qd, (), .25, "wood", "#9a7650")
-    g.wall(x - 5.6, z - 3.5, x - 5.6, z + 3.5, 2.45, deck, .2, "wood", "#8b6844", ((3.5, 1.6, 0, 2.1, "door"), (1.4, .9, 1, 1.8, "win"), (5.6, .9, 1, 1.8, "win")))
-    for s in (-1, 1):
-        g.rect(x - 11, z + s * 3.6 - .15, x - 5.6, z + s * 3.6 + .15, 3.5, deck, m="wood", t="#8b6844")
-    g.flight(x - 1.4, z - 2.6, "w", 1.5, deck, qd, "wood", "#86643f")
-    g.box(x - 9.3, z, .3, .5, 1.1, qd, m="wood", v=0)
-    for mx in (x - 3.2, x + 5.2):
-        g.hit(mx, z, .6, .6, 15, deck - 2.6, m="wood")
-    g.box(x + 5.2, z, 2.2, 2.2, .2, 12.2, m="wood", t=k, v=0)
-    for i, a in enumerate((-8, -3.6, 6.6)):
-        g.crate(x + a, z + (2.6 if i % 2 else -2.7), .9, hold)
-    g.barrel(x + 7.6, z + 2.4, hold); g.barrel(x + 6.8, z + 2.7, hold); g.barrel(x + 1.2, z - 2.9, deck); g.crate(x + 7.8, z - 1.4, .9, deck)
-    g.light(x - 8, deck + 2.1, z, "#ffb866", 9, 8); g.light(x + 1, hold + 2.0, z - 1, "#ffb866", 9, 9); g.light(x - 6, hold + 2.0, z, "#ffb866", 7, 8)
-    g.spot(x - 9.8, z + 1.8, deck, 3, E); g.spot(x - 8, z - 2.4, deck, 0); g.spot(x - 9.6, z - 1.8, hold, 1, E); g.spot(x + 7.6, z - 2, hold, 1, W); g.spot(x + 10.6, z, deck, 0); g.spot(x - 7.2, z + 2, qd, 0); g.spot(x + 5.2 + .8, z + .6, 12.4, 1, 0); g.spot(x - 4, z + 2, hold, 2)
-
-
-def oasis_village(g):
-    h = lambda *a, **k: g.house(*a, m="plaster", flat=True, **k)
-    h(56, 52, 66, 61, 2, t="#efe3cf", door="s"); h(72, 51, 81, 59, 1, t="#e2c7a0", door="s"); h(92, 52, 104, 61, 2, t="#d9a86c", door="w")
-    h(56, 72, 65, 83, 1, t="#d9a48c", door="n"); h(70, 72, 78, 82, 2, t="#e2c7a0", door="n"); h(92, 72, 103, 82, 1, t="#efe3cf", door="n")
-    for x, z, r, t in ((70, 65.6, 0, "#b5483a"), (75, 65.8, 0, "#3f7f8f"), (88, 66, .1, "#d9a441")):
-        y = g.y(x, z); g.hit(x, z, 2.6, 1.0, .95, y, r, "wood"); g.prop("stall", x, z, y, r, 1, t); g.spot(x + 1.8, z + .6, None, 0)
-
-def pyramid(g):
-    """Pyramide à degrés : couloir au ras du sol, chambre au trésor, escaliers sur deux faces."""
-    cx, cz, y, t, n = 100, 113, .8, "#dcb887", 8
-    g.free(cx - 20, cz - 20, cx + 20, cz + 20)
-    for i in range(n):
-        r, a, b = 17 - i * 2.05, y + i * 1.9, 1.9
-        if i < 2:
-            for s in (-1, 1):
-                g.rect(cx + s * 1.5, cz - r, cx + s * r, cz - 5, b, a, m="concrete", t=t)
-                g.rect(cx + s * 6, cz - 5, cx + s * r, cz + 5, b, a, m="concrete", t=t)
-            g.rect(cx - r, cz + 5, cx + r, cz + r, b, a, m="concrete", t=t)
-        else:
-            g.rect(cx - r, cz - r, cx + r, cz + r, b, a, m="concrete", t=t)
-    for s, w in ((1, "n"), (0, "e")):
-        for i in range(n):
-            r = 17 - i * 2.05
-            for q in range(5):
-                c = r + 1.6 - q * .41
-                hh = 1.9 * (q + 1) / 5
-                (g.box(cx, cz + c, 3.2, .41, hh, y + i * 1.9, m="concrete", t="#c9a273") if s else g.box(cx - c, cz, .41, 3.2, hh, y + i * 1.9, m="concrete", t="#c9a273"))
-    top = y + n * 1.9
-    for sx in (-1, 1):
-        for sz in (-1, 1):
-            g.box(cx + sx * 1.9, cz + sz * 1.9, .5, .5, 2.6, top, m="concrete", t="#c9a273")
-        g.box(cx + sx * 4.6, cz - 3.4, .8, .8, 3.8, y, m="concrete", t="#b98f63")
-    g.rect(cx - 2.6, cz - 2.6, cx + 2.6, cz + 2.6, .4, top + 2.6, m="concrete", t="#c9a273")
-    g.box(cx, cz - .4, 2.4, 1.3, .8, y, m="concrete", t="#b98f63")
-    g.spot(cx, cz - .4, y + .8, 3, 0); g.spot(cx - 4.4, cz, y, 1, E); g.spot(cx + 4.4, cz, y, 0); g.spot(cx, cz, top, 1, 0)
-    g.light(cx - 3, y + 3, cz + 2, "#ff9d4a", 12, 10); g.light(cx + 3, y + 3, cz - 3, "#ff9d4a", 12, 10); g.light(cx, y + 2.6, cz - 11, "#ff9d4a", 8, 8)
-    for x, z in ((86, 95), (114, 95)):
-        g.box(x, z, 1.5, 1.5, 7, g.y(x, z) - .4, m="concrete", t="#c9a273"); g.box(x, z, 1, 1, 1.6, g.y(x, z) + 6.6, m="concrete", t="#dcb887")
-
-
-def desert(g):
-    g.move(-262, 4); oasis_village(g)
-    g.move(-296, -157); pyramid(g); g.move()
-    r = g.rng
-    for i in range(9):
-        a = i * .7
-        g.tree("palm", *[round(v, 2) for v in (-202 + math.cos(a) * (12 + i % 3), 18 + math.sin(a) * (12 + i % 2 * 2))], .9 + i % 4 * .1)
-    for x, z in ((-182, 63.5), (-190, 79.5), (-173, 90), (-204, 62), (-160, 100), (-214, 40), (-222, 74), (180, 104), (196, 86), (206, 70), (188, 116), (210, 92)):
-        g.tree("palm", x, z, .9 + int(abs(x * 7 + z)) % 5 * .08)
-    n = 0
-    while n < 20:
-        x, z = r.uniform(-230, -150), r.uniform(-80, 104)
-        _, s, _ = zone(x, z)
-        if s > .8 and shore(x, z) > .97 and lake(x, z) > 1.3 and g.open(x, z, 4) and math.hypot(x + 202, z - 18) > 16 and all(pad_far(x, z, p) > 3 for p in PADS[3:5]):
-            w = r.uniform(2.6, 5.4)
-            rock(g, round(x, 2), round(z, 2), round(w, 2), round(w * .7, 2), round(w * .85, 2), round(r.random() * 3, 2)); g.free(x - 3, z - 3, x + 3, z + 3); n += 1
-    car(g, -176, 44, .5); car(g, -198, 0, 2)
-    for x, z in ((-196, 28), (-208, 10), (-190, 12), (-186, 6), (-168, 108), (-220, 90)):
-        g.spot(x, z, None, 0)
-
-
 def rock(g, x, z, w, h, d, r=0, k=None):
     y = g.y(x, z) - .25
     g.hit(x, z, w * .84, d * .84, h * .9 + .2, y, r, "rock")
@@ -740,79 +595,6 @@ def tree(g, kind, x, z, s, **k):
     g.prop(kind, x, z, y, g.rng.random() * 6, round(s, 2), seed=g.rng.randint(1, 9999), **k)
 
 
-def ice(g):
-    g.move(-42, -30)
-    y, white, blue, red = 1.2, "#dfe5e6", "#3a6f86", "#b8412f"
-    g.free(-112, -72, -68, -44)
-    def base(x0, z0, x1, z1, fl, t, **ops):
-        g.rect(x0, z0, x1, z1, .2, y, m="concrete", t="#b9c2c4")
-        with work(g, "Laboratoire"):
-            shell(x0, z0, x1, z1, fl, t, ops)
-        g.light((x0 + x1) / 2, y + 2.9, (z0 + z1) / 2, "#eaf6ff", 12, 12)
-        for f in range(fl):
-            fy = y + .2 + f * 3.3
-            g.spot(x1 - 1.4, z1 - 1.4, fy, 1 if f == fl - 1 else 0, W); g.spot(x1 - 1.4, z0 + 1.4, fy, 0); g.spot(x0 + 1.6, z1 - 1.5, fy, 2 if f == 0 else 0)
-
-    def shell(x0, z0, x1, z1, fl, t, ops):
-        for f in range(fl):
-            fy = y + .2 + f * 3.3
-            g.building(x0, z0, x1, z1, 3.3, y=fy, m="panel", t=t, trim="#4a555b", **(ops if not f else dict(n=ops.get("e", ()) and (((x0 + x1) / 2, 2, 1, 2.2, "win"),), s=(((x0 + x1) / 2, 2, 1, 2.2, "win"),), w=(((z0 + z1) / 2, 1.6, 1, 2.2, "win"),), e=(((z0 + z1) / 2, 1.6, 1, 2.2, "win"),))))
-            if f:
-                g.plate(x0 + .3, z0 + .3, x1 - .3, z1 - .3, fy, [(x0 + .6, z0 + 1, x0 + 2.1, z0 + 4.8)], .2, "metal", "#9aa6aa")
-                g.flight(x0 + 1.35, z0 + 5, "n", 1.4, fy - 3.3, fy, "metal", "#8a9296")
-        g.rect(x0 - .3, z0 - .3, x1 + .3, z1 + .3, .3, y + .2 + fl * 3.3, m="snow")
-    base(-110, -70, -96, -58, 2, white, s=((-103, 1.4, 0, 2.2, "door"),), e=((-64, 1.4, 0, 2.2, "door"),), n=((-103, 2, 1, 2.2, "win"),), w=((-64, 1.6, 1, 2.2, "win"),))
-    base(-86, -70, -70, -61, 1, red, s=((-78, 2.6, 0, 2.6),), w=((-65.5, 1.3, 0, 2.2, "door"),), n=((-82, 1.6, 1, 2.2, "win"), (-74, 1.6, 1, 2.2, "win")), e=((-65.5, 1.6, 1, 2.2, "win"),))
-    base(-88, -54, -76, -45, 1, blue, n=((-82, 1.4, 0, 2.2, "door"),), w=((-49.5, 1.6, 1, 2.2, "win"),), s=((-82, 1.3, 0, 2.2, "door"),), e=((-49.5, 1.6, 1, 2.2, "win"),))
-    g.prop("console", -100, -68.8, y + .2); g.hit(-100, -68.8, 2, .8, 1, y + .2)
-    g.prop("dome", -106, -50, y); g.hit(-106, -50, 4.6, 4.6, 5.2, y); g.hit(-106, -50, 4.6, 4.6, 5.2, y, Q / 2)
-    g.prop("antenna", -92, -60, y); g.hit(-92, -60, 1, 1, 8, y, m="metal"); g.prop("helipad", -98, -50, y + .02)
-    g.prop("snowcat", -72, -54, y, .4); g.hit(-72, -54, 2.4, 4.6, 2.2, y, .4, "metal")
-    for x, z, t in ((-91, -47, "#b8412f"), (-90.3, -46.4, "#d9a636"), (-68, -62, "#3a6f86")):
-        g.barrel(x, z, y, t)
-    g.container(-66.6, -47, .2, g.y(-66.6, -47) - .1, blue, True); g.spot(-66.6, -47, g.y(-66.6, -47), 1, 0)
-    g.move()
-    n = 0
-    while n < 58:
-        x, z = g.rng.uniform(-190, -80), g.rng.uniform(-130, -50)
-        i, _, _ = zone(x, z)
-        if i > .5 and shore(x, z) > .9 and g.open(x, z, 1.6) and pad_far(x, z, PADS[5]) > 1.5 and lake(x, z) > 1.15:
-            if n % 6 == 5:
-                w = g.rng.uniform(3, 5.6); rock(g, round(x, 2), round(z, 2), round(w, 2), round(w * .85, 2), round(w * .8, 2), round(g.rng.random() * 3, 2), "snow")
-            else:
-                tree(g, "pine", round(x, 2), round(z, 2), g.rng.uniform(.85, 1.5), snow=1)
-            g.free(x - 1.4, z - 1.4, x + 1.4, z + 1.4); n += 1
-
-
-def volcano(g):
-    vx, vz = VOLC
-    r = g.rng
-    n = 0
-    while n < 44:                                                # forêt calcinée
-        a, d = r.random() * 6.283, r.uniform(24, 60)
-        x, z = (vx + math.cos(a) * d, vz + math.sin(a) * d) if n % 3 else (r.uniform(-90, 10), r.uniform(-118, -68))
-        if zone(x, z)[2] > .7 and shore(x, z) > .92 and g.open(x, z, 1.4) and all(seg(x, z, p) > w + 1.4 for p, w in FLOWS):
-            y = g.y(x, z) - .1
-            s = r.uniform(.8, 1.3)
-            g.hit(x, z, .4, .4, 4 * s, y, m="wood"); g.prop("burnt", x, z, y, r.random() * 6, round(s, 2), seed=r.randint(1, 9999)); n += 1
-    n = 0
-    while n < 34:
-        a, d = r.random() * 6.283, r.uniform(18, 58)
-        x, z = (vx + math.cos(a) * d, vz + math.sin(a) * d) if n % 2 else (r.uniform(-90, 10), r.uniform(-118, -68))
-        if zone(x, z)[2] > .7 and shore(x, z) > .94 and g.open(x, z, 3) and all(seg(x, z, p) > w + 3 for p, w in FLOWS):
-            w = r.uniform(2.4, 5); rock(g, x, z, round(w, 2), round(w * r.uniform(.6, 1), 2), round(w * .85, 2), r.random() * 3, "ash"); n += 1
-    # poste de recherche abandonné, au pied du volcan, et campement au bord du cratère
-    g.house(-34, -80, -23, -70, 1, "concrete", "#6d6a66", "w", h=3.2, flat=True)
-    x, z = vx + 14.5, vz - 6
-    for a in range(3):
-        g.spot(vx + math.cos(2.0 + a * 1.5) * 14.6, vz + math.sin(2.0 + a * 1.5) * 14.6, None, 1 if a else 3, 0)
-    for a in range(9):
-        q = a * .7 + .3
-        x, z = vx + math.cos(q) * (30 + a % 3 * 8), vz + math.sin(q) * (30 + a % 3 * 8)
-        if all(seg(x, z, p) > w + .8 for p, w in FLOWS):
-            g.spot(x, z, None, 0)
-
-
 def village(g):
     # village de l'ouest : maisons à étage, puits, clocher
     for a in ((-128, -20, -118, -11, 2, "#e6dccb", "s", "#8a4b38"), (-112, -21, -103, -12, 1, "#d8c7a8", "s", "#7a4a36"), (-86, -22, -75, -12, 2, "#dfd2bd", "s", "#8a4b38"), (-70, -20, -61, -12, 1, "#e9e2d4", "s", "#6e4a3a"),
@@ -825,91 +607,144 @@ def village(g):
     g.prop("roof", -96, 12, y + 10, 0, 1, "#5b4636", L=6.8, W=6.8, h=4.6, g="#d8cfc2", gm="brick", hip=1); g.hit(-96, 12, 6.4, 6.4, 1.2, y + 10); g.hit(-96, 12, 3.8, 3.8, 1.6, y + 11.2); g.spot(-94.2, 13, y + 5.6, 1, W); g.spot(-95, 13, y, 0)
 
 
-def station(g):
-    # station-service
-    y = .2
-    g.free(-19, -83, 19, -51)
-    for x in (6, 15):
-        g.box(x, -58, .5, .5, 4.6, y, m="metal", t="#d8dbd8")
-    g.box(10.5, -58, 14, 8, .5, y + 4.6, m="panel", t="#e4e7e6"); g.box(10.5, -53.96, 14, .1, .5, y + 4.6, m="panel", t="#b8412f", c=0); g.box(3.46, -58, .1, 8, .5, y + 4.6, m="panel", t="#b8412f", c=0)
-    for x in (8.4, 12.6):
-        g.box(x, -58, .9, .55, 1.7, y, m="panel", t="#b8412f"); g.box(x, -58, 1.6, 1.2, .16, y, m="concrete", t="#b9b6ac")
-    g.house(6, -80, 18, -70, 1, "brick", "#d8d0c4", "s", h=3.5, flat=True); g.house(-16, -78, -7, -69, 1, "corrugated", "#8d989c", "s", h=4, flat=True)
-    car(g, 10.4, -62.6, Q); car(g, -10, -62, .4); g.spot(10.5, -58, y + 5.12, 1, 0); g.spot(4, -66, None, 0)
+def beach_at(g, a, want=15):
+    """Point de plage dans la direction a (depuis le centre)."""
+    for r in range(120, 260):
+        x, z = math.cos(a) * r, math.sin(a) * r
+        if coast(x, z) < want:
+            return round(x, 1), round(z, 1)
+    return None
 
 
-def barn(g, y):
-    g.building(8, 66, 24, 82, 5.4, y=y, m="wood", t="#9c4a38", w=((74, 4, 0, 3.8),), e=((74, 4, 0, 3.8),), n=((16, 1.6, 2.6, 4, "win"),), s=((16, 1.6, 2.6, 4, "win"),), trim="#e6dccb"); g.free(7, 65, 25, 83)
-    g.plate(8.3, 76.6, 23.7, 81.7, y + 2.9, [(9.4, 76.6, 11, 80.4)], .2, "wood", "#a8834f"); g.flight(10.2, 80.8, "n", 1.5, y, y + 2.9, "wood", "#a8834f")
-    g.prop("roof", 16, 74, y + 5.4, 0, 1, "#6f7a80", L=17, W=17, h=4.4, g="#9c4a38", gm="wood", m="corrugated")
-    for i in range(6):
-        g.box(16, 74, 17, 17 * (1 - (i + .5) / 6), 4.4 / 6, y + 5.4 + i * 4.4 / 6, m="metal", v=0)
+def far(p, l, d):
+    return all(math.hypot(p[0] - q[0], p[1] - q[1]) > d for q in l)
 
 
-def farm(g):
-    # ferme : grange, silos, champs
-    y = g.y(12, 74)
-    with work(g, "Grange"):
-        barn(g, y)
-    for x, z, k in ((11, 69, 0), (13, 68.6, 0), (21, 70, 0), (12, 69, 1.2), (20, 79, 2.92), (15, 80, 2.92)):
-        g.box(x, z, 1.7, 1.1, 1.1, y + k, m="cloth", t="#c9a95a")
-    g.spot(22, 80, y + 2.9, 1, W); g.spot(22, 68, y, 0); g.spot(14, 78, y, 2)
-    for x in (30, 34.6):
-        yy = g.y(x, 70); g.hit(x, 70, 3.2, 3.2, 9, yy, m="metal"); g.hit(x, 70, 3.2, 3.2, 9, yy, Q / 2, m="metal"); g.prop("silo", x, 70, yy, 0, 1)
-    g.house(-16, 64, -5, 73, 2, "wood", "#c9b28c", "e", "#5b6a72")
-    for x, z in ((-14, 84), (-20, 98), (12, 98), (22, 108), (-10, 110)):
-        yy = g.y(x, z); g.box(x, z, 1.7, 1.1, 1.1, yy, m="cloth", t="#c9a95a", r=x * .3); g.spot(x + 1.4, z + .8, None, 0)
+def flat_ok(g, x, z, w, d, rise=2.6):
+    """Terrain assez régulier pour poser une maison."""
+    ys = [g.y(x + a, z + b) for a in (-w / 2, 0, w / 2) for b in (-d / 2, 0, d / 2)]
+    return max(ys) - min(ys) < rise and min(ys) > .3
 
 
-def country(g):
-    g.move(246, 53); village(g)
-    g.move(122, 172); station(g)
-    g.move(52, -82); farm(g)
-    g.move()
-    g.tower(154, 86, 171, 102, 5, "#b7a58c"); g.house(176, 86, 190, 98, 2, "brick", "#cbb8a4", "w", h=3.4, flat=True); g.house(154, 108, 168, 120, 2, "plaster", "#d9cbb4", "e", h=3.4, flat=True); g.house(176, 106, 190, 118, 1, "brick", "#c9a68c", "w", h=3.4, flat=True)
-    # cabane de la clairière et poste forestier
-    g.house(98, -4, 107, 4, 1, "wood", "#a8814f", "e", "#4f5b46", h=2.9); g.house(160, -110, 170, -101, 2, "wood", "#8f6c44", "s", "#4f5b46", h=2.9); g.house(44, 100, 53, 109, 1, "wood", "#9a7345", "n", "#5b4636", h=2.9)
-    train(g); bridges(g)
-    r = g.rng
-    woods = ((lambda x, z: smooth(108, 126, x) * smooth(-14, -30, z), (100, 225, -145, -8), 310, 1.3), (lambda x, z: smooth(30, 38, x) * smooth(80, 70, x) * smooth(66, 80, z), (28, 84, 60, 140), 84, 1.4),
-             (lambda x, z: smooth(74, 86, x) * smooth(6, -4, abs(z + 8) - 16), (72, 185, -36, 24), 58, 1.9), (lambda x, z: .5, (-150, 230, -150, 145), 78, 2.4))
-    for k, (f, (x0, x1, z0, z1), want, gap) in enumerate(woods):   # grande forêt, bois du sud, clairière, puis arbres épars
-        n = t = 0
-        while n < want and t < 20000:
-            t += 1
-            x, z = round(r.uniform(x0, x1), 2), round(r.uniform(z0, z1), 2)
-            if r.random() > f(x, z) or not g.open(x, z, gap) or lake(x, z) < 1.15 or shore(x, z) < .96 or math.hypot(x - 114, z + 14) < 13 or sum(zone(x, z)) > .15 or g.y(x, z) < -.2:
+def homes(g):
+    """Maisons isolées dans la campagne, à l'écart des villes et des bois."""
+    r, done = g.rng, []
+    walls = [("plaster", "#efe3cf", "#8a4b38"), ("plaster", "#e3d6c0", "#6e4a3a"), ("wood", "#a8814f", "#4f5b46"), ("brick", "#cbb8a4", "#5b4636"), ("plaster", "#dfe6e2", "#4a5866"), ("wood", "#8f6c44", "#6f7a80")]
+    tries = 0
+    while len(done) < 15 and tries < 6000:
+        tries += 1
+        x, z = r.uniform(-205, 205), r.uniform(-205, 205)
+        w, d = r.choice((9, 10, 11, 12)), r.choice((8, 9, 10))
+        if coast(x, z) < 38 or lake(x, z) < 1.4 or math.hypot(x - MOUNT[0], z - MOUNT[1]) < 72 or math.hypot(x - DUNES[0], z - DUNES[1]) < 60:
+            continue
+        if any(pad_far(x, z, p) < 22 for p in PADS) or not far((x, z), done, 46) or not g.open(x, z, 7) or not flat_ok(g, x, z, w, d):
+            continue
+        m, t, rf = r.choice(walls)
+        g.house(x - w / 2, z - d / 2, x + w / 2, z + d / 2, 2 if r.random() < .35 else 1, m, t, r.choice("nsew"), rf, h=3.1 if m == "wood" else 3.3)
+        done.append((x, z))
+    return done
+
+
+def flattest(g, x, z, r=30):
+    """Coin le plus plat autour de (x, z) : une tour de guet n'a pas de socle qui dépasse."""
+    best = (9e9, x, z)
+    for i in range(-6, 7):
+        for j in range(-6, 7):
+            px, pz = x + i * r / 6, z + j * r / 6
+            ys = [g.y(px + a, pz + b) for a in (-4, 0, 4) for b in (-4, 0, 4)]
+            if min(ys) < .4 or not g.open(px, pz, 5):
                 continue
-            if r.random() < (.52 if k == 0 else .72):
-                tree(g, "tree", x, z, r.uniform(.95, 1.6 if k == 0 else 1.35), t=r.choice(["#ffffff", "#e6f0c8", "#d6e6b0", "#c6d8a0"] if k == 0 else ["#ffffff", "#e6f0c8", "#d6e6b0", "#f0dca0"]))
+            k = max(ys) - min(ys) + math.hypot(i, j) * .05
+            if k < best[0]:
+                best = (k, px, pz)
+    return best[1], best[2]
+
+
+def guards(g):
+    """Tours de guet sur les hauteurs, phares sur deux plages."""
+    for x, z, name, n, t, roof, *m in ((142, -14, "Guet de la Forêt", 5, "#b8412f", "#6f7a80", "metal"), (118, -150, "Guet des Monts", 4, "#8f6c44", "#4a5866"), (-192, 26, "Guet de l'Ouest", 4, "#8f6c44", "#b5483a"),
+                                       (128, 120, "Guet des Dunes", 3, "#a8814f", "#b5483a"), (-20, -170, "Guet du Bois", 3, "#5d4a36", "#4f5b46")):
+        look_out(g, *flattest(g, x, z), name, n, t, roof, *m)
+    for a, name, t in ((math.radians(224), "Phare du Nord-Ouest", "#2f6f94"), (math.radians(92), "Phare du Sud", "#b8412f")):
+        p = beach_at(g, a, 13)
+        if p:
+            light_house(g, *p, name, t)
+
+
+def woods(g):
+    """Forêts touffues, bois de pins sur les monts, arbres et buissons épars."""
+    r = g.rng
+    def east(x, z): return smooth(96, 116, x) * smooth(96, 76, abs(z - 6)) * (lake(x, z) > 1.3)
+    def north(x, z): return smooth(-112, -92, x) * smooth(66, 46, x) * smooth(-120, -142, z)
+    def south_west(x, z): return smooth(-128, -146, x) * smooth(118, 140, z)
+    def lakeside(x, z): return 1.0 if 1.35 < lake(x, z) < 2.6 else 0
+    def hills(x, z): return smooth(90, 50, math.hypot(x - MOUNT[0], z - MOUNT[1])) * .55
+    def west(x, z): return smooth(60, 30, abs(x - WEST[0])) * smooth(120, 80, abs(z - WEST[1])) * .5
+    zones = ((east, 330, 1.25, .45), (north, 220, 1.3, .3), (south_west, 120, 1.4, .5), (lakeside, 70, 1.7, .55), (hills, 120, 1.9, .05), (west, 90, 2.0, .3), (lambda x, z: .55, 150, 3.0, .6))
+    for f, want, gap, leafy in zones:
+        n = t = 0
+        while n < want and t < 30000:
+            t += 1
+            x, z = round(r.uniform(-215, 215), 2), round(r.uniform(-215, 215), 2)
+            if r.random() > f(x, z) or coast(x, z) < 30 or lake(x, z) < 1.2 or not g.open(x, z, gap) or zone(x, z)[1] > .15 or g.y(x, z) < .2:
+                continue
+            if r.random() < leafy:
+                tree(g, "tree", x, z, r.uniform(1.0, 1.6), t=r.choice(["#ffffff", "#e6f0c8", "#d6e6b0", "#c6d8a0", "#f0dca0"]))
             else:
-                tree(g, "pine", x, z, r.uniform(1.05, 1.75 if k == 0 else 1.4))
+                tree(g, "pine", x, z, r.uniform(1.05, 1.8))
             g.free(x - 1.2, z - 1.2, x + 1.2, z + 1.2); n += 1
-    for lim, want in ((lambda x, z: any(((x - a) / c) ** 2 + ((z - b) / d) ** 2 < 1 for a, b, c, d, _ in FOGS), 150), (lambda x, z: True, 110)):
-        n = 0
-        while n < want:
-            x, z = round(r.uniform(-150, 230), 2), round(r.uniform(-145, 145), 2)
-            if lim(x, z) and sum(zone(x, z)) < .2 and shore(x, z) > .96 and lake(x, z) > 1.08 and g.open(x, z, .5):
-                g.prop("bush", x, z, g.y(x, z) - .05, r.random() * 6, round(r.uniform(.7, 1.4), 2), r.choice(["#ffffff", "#dfeac0", "#cfe0a8"]), seed=r.randint(1, 9999)); n += 1
-    n = 0
-    while n < 26:
-        x, z = round(r.uniform(-90, 225), 2), round(r.uniform(-140, 135), 2)
-        if sum(zone(x, z)) < .3 and shore(x, z) > .9 and lake(x, z) > 1.2 and g.open(x, z, 3):
-            w = r.uniform(2, 4.4); rock(g, x, z, round(w, 2), round(w * .72, 2), round(w * .85, 2), round(r.random() * 3, 2)); g.free(x - 2, z - 2, x + 2, z + 2); n += 1
-    n = 0
-    while n < 80:                                                # butin dispersé dans la nature
-        x, z = r.uniform(-225, 225), r.uniform(-140, 140)
-        if shore(x, z) > .97 and lake(x, z) > 1.12 and g.open(x, z, 1) and g.y(x, z) > -.1 and not any(seg(x, z, p) < w + 1 for p, w in FLOWS) and math.hypot(x - VOLC[0], z - VOLC[1]) > 18:
+    n = t = 0
+    while n < 300 and t < 20000:                                 # buissons
+        t += 1
+        x, z = round(r.uniform(-215, 215), 2), round(r.uniform(-215, 215), 2)
+        if coast(x, z) > 22 and lake(x, z) > 1.1 and zone(x, z)[1] < .2 and g.open(x, z, .5):
+            g.prop("bush", x, z, g.y(x, z) - .05, r.random() * 6, round(r.uniform(.7, 1.4), 2), r.choice(["#ffffff", "#dfeac0", "#cfe0a8"]), seed=r.randint(1, 9999)); n += 1
+    n = t = 0
+    while n < 70 and t < 20000:                                  # rochers : surtout sur les monts et à l'ouest
+        t += 1
+        x, z = round(r.uniform(-215, 215), 2), round(r.uniform(-215, 215), 2)
+        rough = max(smooth(110, 40, math.hypot(x - MOUNT[0], z - MOUNT[1])), smooth(70, 20, abs(x - WEST[0])) * smooth(140, 90, abs(z - WEST[1])))
+        if r.random() < .25 + rough and coast(x, z) > 16 and lake(x, z) > 1.15 and g.open(x, z, 3):
+            w = r.uniform(2, 5.2) * (1 + rough * .6); rock(g, x, z, round(w, 2), round(w * .72, 2), round(w * .85, 2), round(r.random() * 3, 2)); g.free(x - 2, z - 2, x + 2, z + 2); n += 1
+
+
+def shoreline(g):
+    """Palmiers et rochers sur les plages, cactus et pierres dans les dunes."""
+    r = g.rng
+    n = t = 0
+    while n < 70 and t < 20000:
+        t += 1
+        x, z = round(r.uniform(-240, 240), 2), round(r.uniform(-240, 240), 2)
+        c = coast(x, z)
+        if 9 < c < 26 and g.open(x, z, 2) and g.y(x, z) > .1:
+            g.prop("palm", x, z, g.y(x, z) - .05, r.random() * 6, round(r.uniform(.85, 1.25), 2), seed=r.randint(1, 9999)); g.hit(x, z, .45, .45, 6, g.y(x, z), m="wood"); g.free(x - 1.5, z - 1.5, x + 1.5, z + 1.5); n += 1
+    n = t = 0
+    while n < 24 and t < 20000:
+        t += 1
+        x, z = round(r.uniform(60, 235), 2), round(r.uniform(60, 235), 2)
+        if math.hypot(x - DUNES[0], z - DUNES[1]) < 80 and coast(x, z) > 24 and g.open(x, z, 4):
+            w = r.uniform(1.6, 3.4); rock(g, x, z, round(w, 2), round(w * .6, 2), round(w * .8, 2), round(r.random() * 3, 2), "sand"); g.free(x - 2, z - 2, x + 2, z + 2); n += 1
+
+
+def loot(g):
+    r = g.rng
+    n = t = 0
+    while n < 150 and t < 30000:                                # butin dispersé dans la nature
+        t += 1
+        x, z = r.uniform(-215, 215), r.uniform(-215, 215)
+        if coast(x, z) > 10 and lake(x, z) > 1.12 and g.open(x, z, 1) and g.y(x, z) > .1:
             g.spot(x, z, None, 0 if r.random() < .8 else 2); n += 1
 
 
 def island():
     g = Island()
     city(g)
-    g.move(-107, -12); port(g); ship(g); g.move()
-    g.free(150, -108, 172, -99)
-    towers(g); cave(g); tunnels(g)
-    desert(g); ice(g); volcano(g); country(g)
+    g.move(*VILLAGE); village(g); g.move()
+    guards(g)
+    homes(g)
+    woods(g)
+    shoreline(g)
+    loot(g)
     g.lights = [[round(v, 2) if isinstance(v, float) else v for v in l] for l in g.lights]
     for i in range(20):                                          # départs d'entraînement (le mode Battle Royale saute du bus)
         a = i / 20 * 2 * math.pi
@@ -919,8 +754,8 @@ def island():
     return g
 
 
-NAMES = [["Tour ORIS", -7, -13], ["Place VOLTAR", -7, 19], ["Grande Ville", -56, 82], ["Port", -56, -12], ["Bateau pirate", -110, -15], ["Village des sables", -182, 72], ["Pyramide", -196, -44], ["Les Dunes", -196, 18], ["Base polaire", -132, -88],
-         ["Volcan", 46, -88], ["Champ de lave", -40, -92], ["La Ferme", 60, 2], ["Clairière", 112, -8], ["Grande Forêt", 160, -84], ["Bois du Sud", 56, 100], ["Le Bourg", 150, 52], ["Station-service", 122, 106], ["La Plage", 200, 96]]
+NAMES = [["Tour ORIS", -7, -13], ["Place VOLTAR", -7, 19], ["Grande Ville", -56, 82], ["Le Lac", 88, -94], ["Le Village", -150, -140], ["Les Monts", 168, -168],
+         ["Collines de l'Ouest", -188, 8], ["Les Dunes", 150, 150], ["Grande Forêt", 160, 6], ["Bois du Nord", -24, -176], ["Bois du Sud-Ouest", -176, 168], ["La Plage", 0, 222]]
 
 
 def climates():
@@ -937,8 +772,8 @@ def make():
     """Map complète, avec tout ce qu'il faut au mode Battle Royale."""
     g = island()
     d = g.out()
-    d.update(relief={"s": STEP, "nx": g.n, "nz": g.m, "wade": WADE, "h": g.hgt, "z": climates(), "under": g.under, "holes": g.holes}, roads=[[p, w, k] for p, w, k in ROADS + AVENUES], paved=PAVED, ice=ICE, water=WATER, loot=g.loot, lifts=g.lifts, boss=g.boss, names=NAMES, lm=1.5,
-             lava={"y": LAVA, "x": VOLC[0], "z": VOLC[1], "r": CRATER - .6, "flows": [[p, w] for p, w in FLOWS], "pools": g.pools}, works=g.works, rail=g.rail, watch=g.watch, fogs=FOGS, br=1)
+    d.update(relief={"s": STEP, "nx": g.n, "nz": g.m, "wade": WADE, "h": g.hgt, "z": climates(), "under": g.under, "holes": g.holes}, roads=[[p, w, k] for p, w, k in ROADS + AVENUES], paved=PAVED, ice=None, water=WATER, loot=g.loot, lifts=g.lifts, boss=g.boss,
+             lava={"y": -99, "x": 9999, "z": 9999, "r": 0, "flows": [], "pools": g.pools}, works=g.works, rail=None, watch=g.watch, fogs=FOGS, names=NAMES, lm=1.5, br=1)
     return d
 
 

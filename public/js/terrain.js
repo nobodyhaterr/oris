@@ -127,6 +127,7 @@ export const terrain = {
   },
 
   crater(W) {
+    if (!(W.map.lava?.r > 0) && !W.map.lava?.pools?.length) return;           // pas de volcan sur cette map
     const l = W.map.lava, m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     m.onBeforeCompile = sh => { Object.assign(sh.uniforms, W.U); sh.vertexShader = 'varying vec2 vP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position.xz;'); sh.fragmentShader = `varying vec2 vP; uniform sampler2D uNoise; uniform float uTime;\n${LAVA}\n` + sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb = lava( vP * .8, uTime * 1.6 ) * 1.15;'); };
     m.customProgramCacheKey = () => 'lave'; W.disposables.push(m);
