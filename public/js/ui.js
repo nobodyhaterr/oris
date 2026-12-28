@@ -45,7 +45,7 @@ export class UI {
   ret(s, c) { const v = el('canvas'); v.width = v.height = 72; drawReticle(v.getContext('2d'), 72, s, c, 1.5); return v; }
 
   tab(t) { const a = this.a; a.menu.tab = t; a.menu.skin = undefined; a.menu.yaw = ['arms', 'pass', 'shop'].includes(t) ? 0 : .5; $('#menu').dataset.t = t; this.fiche(); this.moi(); for (const b of document.querySelectorAll('header [data-tab]')) b.setAttribute('aria-current', b.dataset.tab === t); if (a.booted === false) return; this.panel(t, $('#panel')); }
-  panel(t, box = $('#pp')) { box.replaceChildren(); this.box = box; box.dataset.t = t; box.scrollTop = 0; ({ play: () => this.pPlay(box), arms: () => this.pArms(box), look: () => this.pLook(box), pass: () => this.pPass(box), shop: () => this.pShop(box), set: () => this.pSet(box), help: () => this.pHelp(box) })[t](); }
+  panel(t, box = $('#pp')) { box.replaceChildren(); this.box = box; box.dataset.t = t; box.scrollTop = 0; ({ play: () => this.pPlay(box), arms: () => this.pArms(box), look: () => this.pLook(box), rang: () => this.pRang(box), pass: () => this.pPass(box), shop: () => this.pShop(box), set: () => this.pSet(box), help: () => this.pHelp(box) })[t](); }
 
   pPlay(p) {
     const a = this.a, c = a.S.create, sv = () => a.save(), h = el('section'), br = c.mode === 'br', redo = () => { const y = p.scrollTop; this.panel('play', p); p.scrollTop = y; }, maps = a.maps || [], cur = maps.find(m => br ? m.br : m.id === c.map) || maps[0]; if (!cur) return;
@@ -73,6 +73,18 @@ export class UI {
   invited(m) { const b = $('#invite'); b.replaceChildren(); const t = el('p'); t.append(el('b', '', m.n), document.createTextNode(' t’invite dans son groupe.')); const r = el('div'), y = el('button', 'go', 'Rejoindre'), n = el('button', 'lite', 'Refuser'), close = () => { b.hidden = true; clearTimeout(this.it); }; y.onclick = () => { this.a.net.send({ t: 'acc', id: m.id }); close(); }; n.onclick = close; r.append(y, n); b.append(t, r); b.hidden = false; this.a.audio.ui?.('ok'); clearTimeout(this.it); this.it = setTimeout(close, 30000); }
   partyChanged() { if (this.a.state === 'menu' && this.a.menu.tab === 'play') { const p = $('#panel'), y = p.scrollTop; this.panel('play', p); p.scrollTop = y; } }
   start(h, c) { const a = this.a; if (a.party && a.party.lead !== a.me) return; const go = el('button', 'go', a.party ? 'Jouer avec le groupe' : 'Jouer'); go.onclick = () => { a.audio.start(); a.net.me(); a.input.lock(); a.net.send({ t: 'create', ...c, ...(c.mode === 'br' ? { map: 'ile', bots: a.adm.ok ? c.brBots : 60, diff: a.adm.ok ? c.diff : 1, size: 0 } : c.size ? { bots: c.fill === false ? 0 : 15 } : { size: 0 }) }); }; h.append(go); }
+  // Onglet Rang : progression, bilan des points et dernières parties.
+  pRang(box) {
+    const P = this.a.pr.p, h = P.hist || [], last = h.slice(-30).reverse(), net = (P.rpw || 0) - (P.rpl || 0);
+    box.append(this.rangBloc());
+    const st = el('section', 'stats'), g = el('div', 'jets'); st.append(el('h3', '', 'Bilan'));
+    for (const [k, v] of [['Parties', P.games || 0], ['Victoires', P.wins || 0], ['Points gagnés', '+' + (P.rpw || 0)], ['Points perdus', '−' + (P.rpl || 0)], ['Bilan', (net >= 0 ? '+' : '−') + Math.abs(net)]]) { const x = el('div'); x.append(el('span', 'mute', k), el('strong', '', String(v))); g.append(x); }
+    st.append(g); box.append(st);
+    const t = el('section'); t.append(el('h3', '', 'Dernières parties'));
+    if (!last.length) t.append(el('p', 'mute', 'Aucune partie pour l’instant.'));
+    else { const tb = el('table'); tb.append(el('tr', '', ...['Mode', 'Résultat', 'Éliminations', 'Points'].map(x => el('th', '', x)))); for (const r of last) tb.append(el('tr', '', el('td', '', r.br ? 'Battle Royale' : 'Autre mode'), el('td', '', r.pl === 1 ? 'Victoire' : r.pl ? `Top ${r.pl}` : '—'), el('td', '', String(r.k || 0)), el('td', r.rp < 0 ? 'moins' : '', `${r.rp >= 0 ? '+' : '−'}${Math.abs(r.rp)}`))); t.append(tb); }
+    box.append(t);
+  }
   // Rang bien visible en haut du menu Jouer : insigne, nom et progression vers le rang suivant.
   rangBloc() {
     const P = this.a.pr.p, rk = this.a.pr.rank, s = el('section', 'rang'), t = el('div'), bar = el('i'), u = el('u');

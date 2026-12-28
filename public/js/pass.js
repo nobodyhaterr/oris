@@ -66,10 +66,10 @@ export function insignia(i, px = 64) {
 // ---- expérience -----------------------------------------------------------
 const need = n => Math.min(4000, 1000 + 60 * (n - 1));
 export function level(xp) { let n = 1; while (xp >= need(n)) { xp -= need(n); n++; } return { n, at: Math.floor(xp), need: need(n) }; }
-export const FRESH = { xp: 0, lv: 0, coins: 0, rp: 0, box: [0, 0], own: {}, ti: '', ba: 'encre', wins: 0, games: 0, open: 0, day: 0 };
+export const FRESH = { xp: 0, lv: 0, coins: 0, rp: 0, box: [0, 0], own: {}, ti: '', ba: 'encre', wins: 0, games: 0, open: 0, day: 0, rpw: 0, rpl: 0, hist: [] };
 
 export class Progress {
-  constructor(app) { this.a = app; const p = app.S.pr = { ...FRESH, ...app.S.pr }; p.box = [...p.box]; p.own = { ...p.own }; this.p = p; this.run = null; this.fresh = []; this.levels(); }
+  constructor(app) { this.a = app; const p = app.S.pr = { ...FRESH, ...app.S.pr }; p.box = [...p.box]; p.own = { ...p.own }; p.hist = [...(p.hist || [])]; this.p = p; this.run = null; this.fresh = []; this.levels(); }
   get lv() { return level(this.p.xp); }
   get rank() { return Math.min(11, Math.floor(this.p.rp / STEP)); }
   has(id) { return !!this.p.own[id] || id === 'b:encre'; }
@@ -91,6 +91,7 @@ export class Progress {
       else { this.gain('Partie terminée', 300); if (win) this.gain('Victoire', 500); const pod = place && place <= 3; c = win ? 100 : tie ? 50 : pod ? 50 : 25; rp = (win ? 24 : tie ? 6 : pod ? 8 : -16) + Math.min(10, Math.max(0, k - 4)); }
       if (rp < 0 && p.rp < STEP * 2) rp = Math.ceil(rp / 2); if (rp > 0) rp = Math.round(rp * r.k); c = Math.round(c * r.k); p.games++; if (win || place === 1) p.wins++;
     }
+    if (played) { const before = p.rp, after = Math.max(0, before + rp); p.hist.push({ br: !!r.br, pl: place || 0, k, rp: after - before }); if (p.hist.length > 200) p.hist.shift(); if (after > before) p.rpw = (p.rpw || 0) + after - before; else p.rpl = (p.rpl || 0) + before - after; }
     const rk0 = Math.min(11, Math.floor(r.rp0 / STEP)); p.coins += c; p.rp = Math.max(0, p.rp + rp); r.done = true; this.a.save(); this.a.net.me();
     return { xp: p.xp - r.xp0, xp0: r.xp0, parts: [...r.parts], ups: r.ups, coins: c, rp: p.rp - r.rp0, rk0, rk: this.rank };
   }
