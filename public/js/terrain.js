@@ -55,12 +55,13 @@ export const terrain = {
   },
 
   build(W, bake) {
-    const R = W.physics.relief, { n, m, s, hx, hz, raw } = R, z = W.map.relief.z, mat = this.material(W), dk = Math.sqrt(W.sky.open * .7) * 255; W.disposables.push(mat); const PP = [], NN = [], KK = [], BB = [], parts = []; let base = 0;
+    const R = W.physics.relief, { n, m, s, hx, hz, raw } = R, z = W.map.relief.z, mat = this.material(W), dk = Math.sqrt(W.sky.open * .7) * 255; W.disposables.push(mat); const PP = [], NN = [], KK = [], BB = [], parts = []; let base = 0; const G = W.groundGI = bake ? new Uint8Array(n * m * 4) : null;             // lumière du sol, relue par l'herbe
     for (let J = 0; J < m - 1; J += PART) for (let I = 0; I < n - 1; I += PART) {
       const w = Math.min(PART, n - 1 - I) + 1, d = Math.min(PART, m - 1 - J) + 1, p = new Float32Array(w * d * 3), N = new Int8Array(w * d * 4), k = new Uint8Array(w * d * 4), b = new Uint8Array(w * d * 4), X = []; let top = -9;
       for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) {
         const o = (J + j) * n + I + i, q = j * w + i; p.set([(I + i) * s - hx, raw[o], (J + j) * s - hz], q * 3); top = Math.max(top, raw[o]); for (let c = 0; c < 3; c++) { N[q * 4 + c] = W.gn[o * 3 + c] * 127; k[q * 4 + c] = (z.charCodeAt(o * 3 + c) - 48) * 28.33; }
         for (let c = 0; c < 4; c++) b[q * 4 + c] = bake ? bake[(W.gb + o) * 4 + c] : c < 3 ? dk : 255;
+        if (G) for (let c = 0; c < 4; c++) G[o * 4 + c] = b[q * 4 + c];
         if (i < w - 1 && j < d - 1 && !R.void((I + i + .5) * s - hx, (J + j + .5) * s - hz, R.holes)) X.push(q, q + w, q + 1, q + 1, q + w, q + w + 1);
       }
       if (top < W.map.water - 2.5) continue;
@@ -85,7 +86,7 @@ export const terrain = {
   vec3 tC = vec3( 0.0 ), tint; vec4 tN = vec4( 0.0 ); vec2 gx = dFdx( gp ), gy = dFdy( gp );
   #define COUCHE( I, K, T ) if ( w[ I ] > .015 ) { tC += w[ I ] * ( T ) * textureGrad( uC, vec3( gp * K, float( I ) ), gx * K, gy * K ).rgb; NRM( I, K ) }
   ${lo ? '#define NRM( I, K )' : '#define NRM( I, K ) tN += w[ I ] * textureGrad( uN, vec3( gp * K, float( I ) ), gx * K, gy * K );'}
-  COUCHE( 0, ${S(0)}, mix( vec3( .88, 1.0, .72 ), vec3( 1.22, 1.08, .70 ), nA.g ) )
+  COUCHE( 0, ${S(0)}, mix( mix( mix( vec3( .88, 1.0, .72 ), vec3( 1.22, 1.08, .70 ), nA.g ), vec3( .74, .86, .62 ), smoothstep( .52, .78, nB.b ) * .7 ), vec3( 1.28, 1.10, .74 ), smoothstep( .58, .82, nB.a + nA.r * .3 ) * .55 ) )
   COUCHE( 1, ${S(1)}, mix( vec3( .98, .90, .80 ), vec3( .42, .38, .36 ), kAsh ) )
   COUCHE( 2, ${S(2)}, vec3( 1.0 ) )
   COUCHE( 3, ${S(3)}, vec3( .27, .245, .24 ) )
@@ -118,7 +119,7 @@ export const terrain = {
   float deep = ${W.map.water.toFixed(2)} - mix( mix( texelFetch( uDeep, e, 0 ).r, texelFetch( uDeep, e + ivec2( 1, 0 ), 0 ).r, fq.x ), mix( texelFetch( uDeep, e + ivec2( 0, 1 ), 0 ).r, texelFetch( uDeep, e + ivec2( 1, 1 ), 0 ).r, fq.x ), fq.y );
   if ( deep < -.4 ) discard;
   vec4 a1 = texture2D( uNoise, p * .021 + uTime * vec2( .0050, .0032 ) ), a2 = texture2D( uNoise, p * .083 - uTime * vec2( .0085, .0040 ) ), a3 = texture2D( uNoise, p * .33 + uTime * vec2( .013, -.017 ) );
-  float foam = smoothstep( .42 + .20 * sin( uTime * .8 + a1.r * 9.0 ), .0, deep - a3.r * .30 ) * smoothstep( .30, .62, a2.g + a3.r * .35 ); diffuseColor.rgb = mix( mix( vec3( .050, .205, .205 ), diffuseColor.rgb, smoothstep( .3, 3.2, deep ) ), vec3( .80, .84, .84 ), foam ); diffuseColor.a = max( smoothstep( -.05, 3.5, deep ) * .95 + .05, foam * .9 );`)
+  float surf = smoothstep( .55, .9, length( p ) / ${(Math.max(W.map.hx, W.map.hz) * .86).toFixed(1)} ), foam = smoothstep( mix( .16, .40, surf ) + .14 * sin( uTime * .8 + a1.r * 9.0 ), .0, deep - a3.r * .22 ) * smoothstep( mix( .52, .30, surf ), .66, a2.g + a3.r * .35 ) * mix( .45, .9, surf );                 // vagues au large, simple liseré au bord du lac diffuseColor.rgb = mix( mix( vec3( .050, .205, .205 ), diffuseColor.rgb, smoothstep( .3, 3.2, deep ) ), vec3( .74, .78, .78 ), foam ); diffuseColor.a = max( smoothstep( -.05, 3.5, deep ) * .95 + .05, foam * .9 );`)
         .replace('#include <normal_fragment_maps>', 'vec2 wv = ( a1.rg - .5 ) * .20 + ( a2.rg - .5 ) * .16 + ( a3.rg - .5 ) * .10; float far = 1.0 / ( 1.0 + length( vViewPosition ) * .012 ); normal = normalize( ( viewMatrix * vec4( normalize( vec3( wv.x * far, 1.0, wv.y * far ) ), 0.0 ) ).xyz );')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( .07, .7, foam );');
       sh.fragmentShader = 'varying vec3 vWp; uniform sampler2D uNoise; uniform highp sampler2D uDeep; uniform float uTime;\n' + f;

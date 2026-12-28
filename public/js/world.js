@@ -1,4 +1,5 @@
 // Assemble une map : géométrie fusionnée par matière, lumière précalculée, ciel photographié et soleil.
+import { Grass } from './grass.js';
 import * as THREE from 'three';
 import { Physics } from './physics.js';
 import { PropKit } from './props.js';
@@ -83,7 +84,7 @@ export class World {
     await w.finish(p => progress(.7 + p * .3));
     return w;
   }
-  names() { const l = new Set([...this.buf.keys()].filter(k => k[0] !== '~')); if (l.has('hull')) l.add('panel'); if (l.has('plaster')) l.add('brick'); for (const k of horizon.names(this.map.sky)) l.add(k); return l; }
+  names() { const l = new Set([...this.buf.keys()].filter(k => k[0] !== '~')); if (l.has('hull')) l.add('panel'); if (l.has('plaster')) l.add('brick'); if (this.map.relief) l.add('blade'); for (const k of horizon.names(this.map.sky)) l.add(k); return l; }
 
   // Lumière précalculée (tools/bake.mjs) : image pour les surfaces planes, valeurs par sommet pour les objets, volume de sondes pour les soldats.
   async fetchLight(id) {
@@ -138,8 +139,10 @@ export class World {
   async restyle(opt) {
     this.opt = opt; await Promise.all([preload(this.used, opt.tex, !!opt.cheap), this.skyImage(), this.map.relief && terrain.load(this)]); if (this.opt !== opt || this.gone) return; if (this.map.relief) terrain.restyle(this);
     for (const { name, a } of this.lots.l) if (name[0] !== '~') { const old = a.o.material, m = this.material(name), i = this.disposables.indexOf(old); this.lots.skin(name, m); if (i >= 0) this.disposables.splice(i, 1); old.dispose(); this.disposables.push(m); }
-    this.bakeShadow();
+    this.grow(); this.bakeShadow();
   }
+  // Herbe en touffes autour du joueur (maps à relief, qualité moyenne et plus).
+  grow() { this.grass?.dispose(); this.grass = Grass.wanted(this) ? new Grass(this) : null; }
 
   // p : positions, n : normales, u : matière, c : couleur, l : surface éclairée, q : place dans cette surface, v : sommet éclairé.
   // seg : [début, fin, x, y, z] triangles d'un même objet ; mask : [début, fin, niveaux où ils se voient] ; far : triangles allégés (trois coins existants et niveaux).
@@ -266,7 +269,7 @@ export class World {
       (this.meta ||= {})[name] = { metal: b.metal, alpha: b.alpha }; const m = this.material(name); this.disposables.push(m); this.lots.add(name, m, g.at, g.count, parts, { cast: !['glow', 'water', 'paint', this.matName(this.map.ground.m)].includes(name), receive: !glow, order: LEAF[name] ? 2 : name === 'cuve' || name === 'champ' ? 4 : 0 }); this.buf.set(name, { l: [], far: [] });
       progress(++i / this.buf.size); await wait();
     }
-    this.used = this.names(); this.buf.clear(); this.charts = []; this.lots.close(); this.lots.walls(this.map.boxes, this.map.works); this.land = this.lots.meshes(); this.scene.onBeforeRender = (R, s, cam) => this.lots.cull(cam, this.opt.det || 1); horizon.build(this); this.bakeShadow();
+    this.used = this.names(); this.buf.clear(); this.charts = []; this.lots.close(); this.lots.walls(this.map.boxes, this.map.works); this.land = this.lots.meshes(); this.grow(); this.scene.onBeforeRender = (R, s, cam) => { this.lots.cull(cam, this.opt.det || 1); this.grass?.update(cam); }; horizon.build(this); this.bakeShadow();
   }
 
   material(name) {

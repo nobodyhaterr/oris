@@ -103,13 +103,24 @@ const PROPS = {
     }
   },
   // Arbre feuillu : tronc, branches et touffes tournées vers l'extérieur de la couronne.
+  // Feuillu : plusieurs touffes de feuillage de tailles différentes au bout de branches, pour une silhouette irrégulière.
   tree(k, p) {
-    const s = p.s, r = rnd(p.seed), H = (2.5 + r() * .7) * s, R = (1.9 + r() * .4) * s, cy = H + R * .62, c = new THREE.Vector3(), t = p.t || '#ffffff'; k.cyl('bark', 0, H * .5, 0, .24 * s, .15 * s, H, '#e2d6c8', 0, 0, 0, 10, true);
-    for (let i = 0; i < 6; i++) { const a = i * 2.4 + r(), l = R * (.8 + r() * .3), e = .55 + r() * .4; const b = new THREE.CylinderGeometry(.03 * s, .1 * s, l, 6, 1, true); b.near = true; k.geo('bark', b, Math.cos(a) * Math.sin(e) * l / 2, H * .92 + Math.cos(e) * l / 2, Math.sin(a) * Math.sin(e) * l / 2, '#e2d6c8', Math.sin(a) * e, 0, -Math.cos(a) * e); }
-    const n = 58; for (let i = 0; i < n; i++) {
-      const y = 1 - 2 * (i + .5) / n, q = Math.sqrt(1 - y * y), a = i * 2.39996 + r() * .5, d = R * (.62 + r() * .34), g = new THREE.PlaneGeometry(1.45 * s, 1.45 * s), m = g.attributes.normal, o = g.attributes.position; c.set(q * Math.cos(a), y * .78, q * Math.sin(a)); const rx = -(y * .8) + (r() - .5) * .9, ry = Math.atan2(c.x, c.z) + (r() - .5) * .9, E1 = new THREE.Euler(rx, ry, r() * 6, 'YXZ'); g.rotateZ(E1.z); g.rotateX(rx); g.rotateY(ry);
-      for (let j = 0; j < 4; j++) { const v = new THREE.Vector3(o.getX(j) * .6 + c.x * d, o.getY(j) * .6 + c.y * d + R * .15, o.getZ(j) * .6 + c.z * d).normalize(); m.setXYZ(j, v.x, v.y, v.z); }
-      k.geo('foliage', g, c.x * d, cy + c.y * d, c.z * d, new THREE.Color(t).multiplyScalar(.72 + (y * .5 + .5) * .3 + r() * .08).getStyle());
+    const s = p.s, r = rnd(p.seed), H = (2.5 + r() * .7) * s, R = (1.9 + r() * .4) * s, t = p.t || '#ffffff', up = new THREE.Vector3(0, 1, 0), Q = new THREE.Quaternion(), D = new THREE.Vector3(); k.cyl('bark', 0, H * .5, 0, .24 * s, .15 * s, H, '#e2d6c8', 0, 0, 0, 10, true);
+    const L = [[(r() - .5) * .3 * s, H + R * .78, (r() - .5) * .3 * s, R * (.56 + r() * .1)]], nl = 4 + Math.floor(r() * 3), a0 = r() * 6.28;
+    for (let i = 0; i < nl; i++) { const a = a0 + i * 6.283 / nl + (r() - .5) * .9, d = R * (.46 + r() * .26), rr = R * (.36 + r() * .2); L.push([Math.cos(a) * d, H + R * (.2 + r() * .62), Math.sin(a) * d, rr]); }
+    for (const [x, y, z, rr] of L.slice(1)) { const b0 = H * (.72 + r() * .2), e = new THREE.Vector3(x * .78, y - rr * .3, z * .78), l = Math.hypot(e.x, e.y - b0, e.z), g = new THREE.CylinderGeometry(.035 * s, .1 * s, l, 6, 1, true); D.set(e.x, e.y - b0, e.z).normalize(); g.applyQuaternion(Q.setFromUnitVectors(up, D)); g.near = true; k.geo('bark', g, e.x / 2, (b0 + e.y) / 2, e.z / 2, '#e2d6c8'); }
+    const area = L.reduce((n, l) => n + l[3] * l[3], 0), c = new THREE.Vector3();
+    for (const [lx, ly, lz, rr] of L) {
+      const n = Math.max(9, Math.round(66 * rr * rr / area)), sz = 1.5 * s * Math.sqrt(rr / (R * .5)) * .82;
+      for (let i = 0; i < n; i++) {
+        const y = 1 - 2 * (i + .5) / n, q = Math.sqrt(1 - y * y), a = i * 2.39996 + r() * .6, d = rr * (.66 + r() * .38); c.set(q * Math.cos(a), y * .8, q * Math.sin(a));
+        if (y < -.55 && r() < .6) continue;                                                       // dessous plus clairsemé : on voit les branches
+        const g = new THREE.PlaneGeometry(sz, sz), m = g.attributes.normal, o = g.attributes.position, rx = -(y * .8) + (r() - .5) * .9, ry = Math.atan2(c.x, c.z) + (r() - .5) * .9; g.rotateZ(r() * 6); g.rotateX(rx); g.rotateY(ry);
+        const X = lx + c.x * d, Y = ly + c.y * d, Z = lz + c.z * d;
+        for (let j = 0; j < 4; j++) { const v = new THREE.Vector3(o.getX(j) * .5 + X * .75, o.getY(j) * .5 + Y - H - R * .35, o.getZ(j) * .5 + Z * .75).normalize(); m.setXYZ(j, v.x, v.y, v.z); }
+        const sun = Math.min(1, (Y - H) / (R * 1.5)) * .2 + (y * .5 + .5) * .22;
+        k.geo('foliage', g, X, Y, Z, new THREE.Color(t).multiplyScalar(.6 + sun + r() * .1).offsetHSL((r() - .5) * .02, 0, 0).getStyle());
+      }
     }
   },
   bush(k, p) {
