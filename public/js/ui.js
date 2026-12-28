@@ -2,7 +2,7 @@
 import * as poster from './charge.js';
 import { Meta, carte } from './meta.js';
 import { SKINS } from './skins.js';
-import { ITEM } from './pass.js';
+import { ITEM, insignia, rankName, STEP } from './pass.js';
 import * as THREE from 'three';
 import { LOOK } from './soldier.js';
 import { CAMOS } from './textures.js';
@@ -58,7 +58,7 @@ export class UI {
     const d = el('details', 'plus'), s = el('summary'), say = () => { const n = br ? (this.a.adm.ok ? c.brBots : 60) : c.bots; s.textContent = !br && c.size ? `Bots niveau ${DIFF[c.diff].toLowerCase()}, ${c.minutes} minutes` : `${n ? `${n} bot${n > 1 ? 's' : ''}, niveau ${DIFF[c.diff].toLowerCase()}` : 'Sans bots'}${br ? '' : `, ${c.minutes} minutes`}`; }; d.open = !!this.plus; d.ontoggle = () => { this.plus = d.open; }; say();
     // Battle Royale : bots et niveau réglables seulement en mode admin (le serveur vérifie aussi).
     d.append(s); if (!br || this.a.adm.ok) d.append(this.opts('Niveau des bots', DIFF, c.diff, v => { c.diff = v; sv(); say(); })); if ((br && this.a.adm.ok) || (!br && !c.size)) d.append(this.slide('Bots', 0, br ? 60 : 15, 1, br ? c.brBots : c.bots, v => v ? String(v) : 'aucun', v => { c[br ? 'brBots' : 'bots'] = v; sv(); say(); })); if (!br) d.append(this.slide('Durée', 3, 30, 1, c.minutes, v => v + ' min', v => { c.minutes = v; sv(); say(); })); h.append(d);
-    this.start(h, c); h.append(this.groupe()); p.append(h); this.joinable(p);
+    this.start(h, c); h.append(this.groupe()); p.prepend(this.rangBloc()); p.append(h); this.joinable(p);
   }
   // Groupe d'amis : inviter par pseudo, voir qui est là, le chef lance la partie pour tous.
   groupe() {
@@ -73,6 +73,14 @@ export class UI {
   invited(m) { const b = $('#invite'); b.replaceChildren(); const t = el('p'); t.append(el('b', '', m.n), document.createTextNode(' t’invite dans son groupe.')); const r = el('div'), y = el('button', 'go', 'Rejoindre'), n = el('button', 'lite', 'Refuser'), close = () => { b.hidden = true; clearTimeout(this.it); }; y.onclick = () => { this.a.net.send({ t: 'acc', id: m.id }); close(); }; n.onclick = close; r.append(y, n); b.append(t, r); b.hidden = false; this.a.audio.ui?.('ok'); clearTimeout(this.it); this.it = setTimeout(close, 30000); }
   partyChanged() { if (this.a.state === 'menu' && this.a.menu.tab === 'play') { const p = $('#panel'), y = p.scrollTop; this.panel('play', p); p.scrollTop = y; } }
   start(h, c) { const a = this.a; if (a.party && a.party.lead !== a.me) return; const go = el('button', 'go', a.party ? 'Jouer avec le groupe' : 'Jouer'); go.onclick = () => { a.audio.start(); a.net.me(); a.input.lock(); a.net.send({ t: 'create', ...c, ...(c.mode === 'br' ? { map: 'ile', bots: a.adm.ok ? c.brBots : 60, diff: a.adm.ok ? c.diff : 1, size: 0 } : c.size ? { bots: c.fill === false ? 0 : 15 } : { size: 0 }) }); }; h.append(go); }
+  // Rang bien visible en haut du menu Jouer : insigne, nom et progression vers le rang suivant.
+  rangBloc() {
+    const P = this.a.pr.p, rk = this.a.pr.rank, s = el('section', 'rang'), t = el('div'), bar = el('i'), u = el('u');
+    bar.append(u); u.style.width = `${rk < 11 ? P.rp % STEP : 100}%`;
+    s.innerHTML = insignia(rk, 84);
+    t.append(el('strong', '', rankName(rk)), bar, el('span', 'mute', rk < 11 ? `${STEP - P.rp % STEP} points avant ${rankName(rk + 1)}` : 'Le sommet du classement'));
+    s.append(t); return s;
+  }
   joinable(p) {
     const r = el('section'); r.append(el('h3', '', 'Parties ouvertes'), this.rl = el('div', 'rooms')); p.append(r); this.rooms(this.last || []);
   }
