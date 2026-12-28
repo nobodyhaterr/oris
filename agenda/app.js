@@ -45,6 +45,10 @@
     const dow = new Date(key + "T12:00:00").getDay();
     if (rule === "weekdays") return dow >= 1 && dow <= 5;
     if (rule === "weekly") return new Date(ev.date + "T12:00:00").getDay() === dow;
+    if (rule === "biweekly") {
+      const diff = Math.round((new Date(key + "T12:00:00") - new Date(ev.date + "T12:00:00")) / 86400000);
+      return diff >= 0 && diff % 14 === 0;
+    }
     return false;
   }
   function esc(s) {
@@ -80,7 +84,7 @@
         <div class="day__events">
           ${list.length ? list.map((e) => `
             <button class="ev${occurrenceStart(e, key) < now ? " ev--past" : ""}" style="--c:${colorOf(e)}" data-id="${e.id}" type="button">
-              <span class="ev__time">${e.time}</span>
+              <span class="ev__time">${e.time}${e.end ? "–" + e.end : ""}</span>
               <span class="ev__title">${esc(e.title)}</span>
             </button>`).join("") : ""}
         </div>
