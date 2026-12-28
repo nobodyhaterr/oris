@@ -86,7 +86,7 @@
             <button class="ev${occurrenceStart(e, key) < now ? " ev--past" : ""}" style="--c:${colorOf(e)}" data-id="${e.id}" type="button">
               <span class="ev__time">${e.time}${e.end ? "–" + e.end : ""}</span>
               <span class="ev__title">${esc(e.title)}</span>
-            </button>`).join("") : ""}
+            </button>`).join("") : `<p class="empty-day">Journée libre</p>`}
         </div>
         <button class="day__add" type="button" data-date="${key}">+ Ajouter</button>`;
       weekEl.appendChild(col);
