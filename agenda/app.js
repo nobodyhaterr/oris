@@ -36,9 +36,23 @@
     const [hh, mm] = ev.time.split(":").map(Number);
     return new Date(y, m - 1, d, hh, mm);
   }
+  // Vacances et jours sans cours, zone A (arrêté du 22 octobre 2025).
+  // Les cours (événements "edt:") disparaissent sur ces dates ; tes propres événements restent.
+  const HOLIDAYS = [
+    ["2027-02-13", "2027-02-28", "Vacances d'hiver"],
+    ["2027-04-10", "2027-04-25", "Vacances de printemps"],
+    ["2027-05-07", "2027-05-07", "Jour sans cours"],
+    ["2027-07-03", "2027-08-31", "Grandes vacances"],
+  ];
+  function holidayOn(key) {
+    const h = HOLIDAYS.find(([a, b]) => key >= a && key <= b);
+    return h ? h[2] : null;
+  }
+
   // Un événement répété apparaît automatiquement sur chaque jour concerné.
   function occursOn(ev, key) {
     if (key < ev.date) return false;
+    if (ev.id.startsWith("edt:") && holidayOn(key)) return false;
     const rule = ev.repeat || "none";
     if (rule === "none") return ev.date === key;
     if (rule === "daily") return true;
@@ -86,7 +100,7 @@
             <button class="ev${occurrenceStart(e, key) < now ? " ev--past" : ""}" style="--c:${colorOf(e)}" data-id="${e.id}" type="button">
               <span class="ev__time">${e.time}${e.end ? "–" + e.end : ""}</span>
               <span class="ev__title">${esc(e.title)}</span>
-            </button>`).join("") : `<p class="empty-day">Journée libre</p>`}
+            </button>`).join("") : `<p class="empty-day">${holidayOn(key) || "Journée libre"}</p>`}
         </div>
         <button class="day__add" type="button" data-date="${key}">+ Ajouter</button>`;
       weekEl.appendChild(col);
