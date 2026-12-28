@@ -45,7 +45,7 @@ export class UI {
   ret(s, c) { const v = el('canvas'); v.width = v.height = 72; drawReticle(v.getContext('2d'), 72, s, c, 1.5); return v; }
 
   tab(t) { const a = this.a; a.menu.tab = t; a.menu.skin = undefined; a.menu.yaw = ['arms', 'pass', 'shop'].includes(t) ? 0 : .5; $('#menu').dataset.t = t; this.fiche(); this.moi(); for (const b of document.querySelectorAll('header [data-tab]')) b.setAttribute('aria-current', b.dataset.tab === t); if (a.booted === false) return; this.panel(t, $('#panel')); }
-  panel(t, box = $('#pp')) { box.replaceChildren(); this.box = box; box.dataset.t = t; box.scrollTop = 0; ({ play: () => this.pPlay(box), arms: () => this.pArms(box), look: () => this.pLook(box), rang: () => this.pRang(box), pass: () => this.pPass(box), shop: () => this.pShop(box), set: () => this.pSet(box), help: () => this.pHelp(box) })[t](); }
+  panel(t, box = $('#pp')) { box.replaceChildren(); this.box = box; box.dataset.t = t; box.classList.remove('in'); void box.offsetWidth; box.classList.add('in'); box.scrollTop = 0; ({ play: () => this.pPlay(box), arms: () => this.pArms(box), look: () => this.pLook(box), rang: () => this.pRang(box), pass: () => this.pPass(box), shop: () => this.pShop(box), set: () => this.pSet(box), help: () => this.pHelp(box) })[t](); }
 
   pPlay(p) {
     const a = this.a, c = a.S.create, sv = () => a.save(), h = el('section'), br = c.mode === 'br', redo = () => { const y = p.scrollTop; this.panel('play', p); p.scrollTop = y; }, maps = a.maps || [], cur = maps.find(m => br ? m.br : m.id === c.map) || maps[0]; if (!cur) return;
@@ -76,7 +76,7 @@ export class UI {
   // Onglet Rang : progression, bilan des points et dernières parties.
   pRang(box) {
     const P = this.a.pr.p, h = P.hist || [], last = h.slice(-30).reverse(), net = (P.rpw || 0) - (P.rpl || 0);
-    box.append(this.rangBloc());
+    box.append(this.rangBloc(true));
     const st = el('section', 'stats'), g = el('div', 'jets'); st.append(el('h3', '', 'Bilan'));
     for (const [k, v] of [['Parties', P.games || 0], ['Victoires', P.wins || 0], ['Points gagnés', '+' + (P.rpw || 0)], ['Points perdus', '−' + (P.rpl || 0)], ['Bilan', (net >= 0 ? '+' : '−') + Math.abs(net)]]) { const x = el('div'); x.append(el('span', 'mute', k), el('strong', '', String(v))); g.append(x); }
     st.append(g); box.append(st);
@@ -86,10 +86,10 @@ export class UI {
     box.append(t);
   }
   // Rang bien visible en haut du menu Jouer : insigne, nom et progression vers le rang suivant.
-  rangBloc() {
-    const P = this.a.pr.p, rk = this.a.pr.rank, s = el('section', 'rang'), t = el('div'), bar = el('i'), u = el('u');
+  rangBloc(big = false) {
+    const P = this.a.pr.p, rk = this.a.pr.rank, s = el('section', big ? 'rang grand' : 'rang'), t = el('div'), bar = el('i'), u = el('u');
     bar.append(u); u.style.width = `${rk < 11 ? P.rp % STEP : 100}%`;
-    s.innerHTML = insignia(rk, 84);
+    s.innerHTML = insignia(rk, big ? 340 : 84);
     t.append(el('strong', '', rankName(rk)), bar, el('span', 'mute', rk < 11 ? `${STEP - P.rp % STEP} points avant ${rankName(rk + 1)}` : 'Le sommet du classement'));
     s.append(t); return s;
   }
